@@ -2783,7 +2783,7 @@ export default function App() {
                           AI 실행 방식 (실험용)
                         </span>
                         <span style={{ fontSize: 12, opacity: 0.65 }}>
-                          자동은 WebGPU 우선이며 실패 시 CPU(WASM)로 전환합니다
+                          자동은 CPU(WASM)로 바로 실행합니다. WebGPU 는 실험용이에요
                         </span>
                       </div>
                     </div>

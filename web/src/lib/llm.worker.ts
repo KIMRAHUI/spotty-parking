@@ -224,8 +224,12 @@ async function loadModel(backendPref: BackendPref = 'auto') {
     } else if (backendPref === 'wasm') {
       targetBackend = 'wasm';
     } else {
-      // auto: WebGPU 가능하면 WebGPU, 아니면 wasm
-      targetBackend = detected;
+      // auto = CPU(WASM) 바로 사용.
+      // WebGPU 는 테스트한 데스크톱·아이폰 모두 fp16 출력이 비어 실패했고,
+      // 실패 후 WASM 으로 다시 올리면 아이폰 사파리에서 메모리 두 벌로 페이지가 꺼진다 (WORKLOG 10/28).
+      // WebGPU 는 설정에서 직접 골랐을 때만 시도한다.
+      void detected
+      targetBackend = 'wasm';
     }
     currentBackend = targetBackend;
 
