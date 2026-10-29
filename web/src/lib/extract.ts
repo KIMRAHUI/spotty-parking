@@ -43,7 +43,7 @@ export function toJamo(s: string): string {
   return out
 }
 
-function similarity(a: string, b: string): number {
+export function similarity(a: string, b: string): number {
   const m = a.length
   const n = b.length
   if (!m || !n) return 0

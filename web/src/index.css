@@ -1826,7 +1826,7 @@ html.dark .navi-driving-hud-bottom__eta {
   margin: 0 auto;
   height: 64px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   padding: 0 8px;
 }
 

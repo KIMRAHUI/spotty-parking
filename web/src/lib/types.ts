@@ -19,6 +19,25 @@ export interface ParkingQuery {
   target_ref: string | null // 후속 질문 대상 ("첫 번째" 등)
 }
 
+export function createDefaultParkingQuery(partial?: Partial<ParkingQuery>): ParkingQuery {
+  return {
+    intent: 'search_parking',
+    area: null,
+    place_name: null,
+    near_me: false,
+    radius_m: null,
+    max_fee_per_hour: null,
+    free_only: false,
+    operator_type: null,
+    open_now: false,
+    open_24h: false,
+    has_space_now: false,
+    exclude_current: false,
+    target_ref: null,
+    ...partial,
+  }
+}
+
 export interface Realtime {
   total: number
   available: number

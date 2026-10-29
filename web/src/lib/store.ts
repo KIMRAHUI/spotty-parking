@@ -50,6 +50,7 @@ export type RuleReason =
   | 'invalid_output'   // 잘못된 출력
   | 'error'            // 오류
   | 'worker_missing'   // 워커 미생성
+  | 'my_parking'       // 내 주차장 규칙
 
 export interface RecentQueryLog {
   id: string

@@ -49,7 +49,7 @@ function getDataUrl(fileName: string): string {
   return `${base.replace(/\/$/, '')}/data/${fileName}`.replace('//', '/')
 }
 
-async function loadStaticLots(): Promise<ParkingLot[]> {
+export async function loadStaticLots(): Promise<ParkingLot[]> {
   if (staticLotsCache) return staticLotsCache
 
   try {
@@ -103,7 +103,7 @@ async function loadStaticLots(): Promise<ParkingLot[]> {
   }
 }
 
-async function loadPlaceDictionary(): Promise<Record<string, [number, number]>> {
+export async function loadPlaceDictionary(): Promise<Record<string, [number, number]>> {
   if (placeDictCache) return placeDictCache
 
   try {
@@ -187,7 +187,7 @@ function nearestPlace(p: GeoPoint, dict: Record<string, [number, number]>): stri
   return bestD < 1500 ? best : '현위치'
 }
 
-async function fetchRealtimeMap(): Promise<
+export async function fetchRealtimeMap(): Promise<
   Record<string, { total: number; available: number; updatedAt: string }>
 > {
   try {

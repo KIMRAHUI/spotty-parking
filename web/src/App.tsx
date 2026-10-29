@@ -25,8 +25,20 @@ import {
   type NotificationStatus,
   showReturnNotification,
 } from './lib/navNotification'
-import { DEFAULT_ORIGIN, search } from './lib/parkingService'
+import {
+  DEFAULT_ORIGIN,
+  search,
+  loadStaticLots,
+  distanceM,
+  isFresh,
+  isOpenNow,
+} from './lib/parkingService'
 import { searchOrdinance } from './lib/ordinanceSearch'
+import {
+  isMyParkingQuery,
+  matchSavedLotsByName,
+  processMyParkingRequest,
+} from './lib/myParking'
 import {
   addFavorite,
   getFavorites,
@@ -63,7 +75,13 @@ import {
   clearFavoritesUnified,
   type UserSession,
 } from './lib/favoritesClient'
-import type { GeoPoint, ParkingQuery, RankedLot, SearchResult } from './lib/types'
+import {
+  type GeoPoint,
+  type ParkingQuery,
+  type RankedLot,
+  type SearchResult,
+  createDefaultParkingQuery,
+} from './lib/types'
 import { listen, MicLevel, speak, sttSupported, unlockSpeech } from './lib/voice'
 import { keepScreenOn } from './lib/wakeLock'
 
@@ -74,6 +92,7 @@ export type ScreenId =
   | 'map'
   | 'satisfaction'
   | 'save_sheet'
+  | 'my'
   | 'settings'
 
 function getDeviceInfo() {
@@ -212,6 +231,15 @@ function ParkingIcon({ size = 22 }: { size?: number }) {
   )
 }
 
+function UserIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  )
+}
+
 function SettingsIcon({ size = 22 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -275,6 +303,7 @@ export default function App() {
   const [favorites, setFavorites] = useState<Favorite[]>(() => getFavorites())
   const [notiStatus, setNotiStatus] = useState<NotificationStatus>(() => getNotificationStatus())
   const [screen, setScreen] = useState<ScreenId>('home')
+  const [mapReturnScreen, setMapReturnScreen] = useState<'results' | 'my'>('results')
   const screenRef = useRef<ScreenId>(screen)
   screenRef.current = screen
   const [furMode, setFurMode] = useState<FurBallMode>('idle')
@@ -310,6 +339,8 @@ export default function App() {
   const [devMode, setDevModeState] = useState<boolean>(() => getDevMode())
   const [userSession, setUserSession] = useState<UserSession>({ loggedIn: false })
   const [toastMsg, setToastMsg] = useState<string | null>(null)
+  const [myVisibleCount, setMyVisibleCount] = useState<number>(5)
+  const [pendingAreaSearch, setPendingAreaSearch] = useState<string | null>(null)
   // 테스트용: 폰에서 최신 빌드인지, 음성이 어느 단계에서 끊기는지 화면 맨 아래에 작게 표시 (테스트 후 제거)
   const [debugLine, setDebugLine] = useState('')
   const [isMapNavigating, setIsMapNavigating] = useState<boolean>(false)
@@ -1094,6 +1125,97 @@ export default function App() {
         }
       }
 
+      // 1) "강남역 근처에 저장한 주차장은 없어요. 근처 주차장을 찾아볼까요?" 후속 응답 처리
+      if (pendingAreaSearch) {
+        const areaToSearch = pendingAreaSearch
+        setPendingAreaSearch(null)
+        if (/응|네|예|어|그래|좋아|찾아|해줘|찾아줘|부탁해/.test(text)) {
+          const areaQuery: ParkingQuery = createDefaultParkingQuery({
+            intent: 'search_parking',
+            area: areaToSearch,
+            near_me: true,
+          })
+          await runSearchAndSpeak(areaQuery, null)
+          return
+        }
+        if (/아니|아냐|괜찮|취소|싫어|됐어/.test(text)) {
+          speakMessage('알겠어요.')
+          return
+        }
+      }
+
+      // 2) 내 주차장(저장한 주차장) 규칙 라우터 (AI 호출 전 우선 처리)
+      const isExplicitMy = isMyParkingQuery(text)
+      const savedMatches = favorites.length > 0 ? matchSavedLotsByName(text, favorites) : []
+      const isDirectNameTarget =
+        savedMatches.length > 0 &&
+        savedMatches[0].score >= 0.78 &&
+        (isExplicitMy || /(가줘|가자|안내|갈래|찍어|출발|선택|주차장)/.test(text))
+
+      if (isExplicitMy || isDirectNameTarget) {
+        console.log('[App] 내 주차장 규칙 라우터 감지:', text)
+        setLastQuerySource('rule')
+        setLastRuleReason('my_parking')
+        setLastQueryLatencyMs(0)
+        setRecentLogs(getRecentQueryLogs())
+
+        const routeRes = await processMyParkingRequest(
+          text,
+          favorites,
+          userLocation ?? DEFAULT_ORIGIN,
+        )
+
+        if (routeRes.type === 'empty') {
+          setScreen('thinking')
+          setStatusMessage('저장된 주차장 없음')
+          speakMessage(routeRes.spokenText)
+          return
+        }
+
+        if (routeRes.type === 'area_empty') {
+          setPendingAreaSearch(routeRes.place)
+          setScreen('thinking')
+          setStatusMessage(`${routeRes.place} 저장 주차장 없음`)
+          speakMessage(routeRes.spokenText, () => {
+            if (sttSupported()) {
+              setTimeout(() => {
+                void startVoiceListen('followup', { silentPermissionError: true })
+              }, 250)
+            }
+          })
+          return
+        }
+
+        if (routeRes.type === 'results') {
+          setSearchResult(routeRes.searchResult)
+          setSelectedLotIndex(0)
+          setScreen('results')
+          speakMessage(routeRes.spokenText, () => {
+            if (sttSupported()) {
+              setTimeout(() => {
+                void startVoiceListen('followup', { silentPermissionError: true })
+              }, 250)
+            }
+          })
+          return
+        }
+
+        if (routeRes.type === 'direct_nav') {
+          setSearchResult(routeRes.searchResult)
+          setSelectedLotIndex(0)
+          setLastVisitedLotId(routeRes.lot.id)
+          setScreen('map')
+          speakMessage(routeRes.spokenText, () => {
+            if (sttSupported()) {
+              setTimeout(() => {
+                void startVoiceListen('navconfirm', { silentPermissionError: true })
+              }, 250)
+            }
+          })
+          return
+        }
+      }
+
       // 새 질문(검색·규정 질문): 화면을 생각 중 모드로 전환
       setScreen('thinking')
       setStatusMessage('질문 확인 중…')
@@ -1151,6 +1273,9 @@ export default function App() {
       speakWaitPhrase,
       startVoiceListen,
       stopAllVoice,
+      favorites,
+      pendingAreaSearch,
+      userLocation,
     ],
   )
 
@@ -1251,6 +1376,13 @@ export default function App() {
         }
         setFurMode('idle')
         setScreen('settings')
+      } else if (screenParam === 'my' || screenParam === '8') {
+        if (getFavorites().length === 0 && res.lots[0]) {
+          addFavorite(res.lots[0], res.center)
+          setFavorites(getFavorites())
+        }
+        setFurMode('idle')
+        setScreen('my')
       }
     }
     setupDemoState()
@@ -1259,6 +1391,8 @@ export default function App() {
 
   const currentLot: RankedLot | null =
     searchResult?.lots[selectedLotIndex] ?? searchResult?.lots[0] ?? null
+  const visibleFavorites = favorites.slice(0, myVisibleCount)
+  const hasMoreFavorites = favorites.length > myVisibleCount
 
   // 만족도 화면으로 가면 길안내 알림을 닫는다.
   useEffect(() => {
@@ -1356,6 +1490,66 @@ export default function App() {
     if (searchResult?.lots[idx]) {
       setLastVisitedLotId(searchResult.lots[idx].id)
     }
+    setMapReturnScreen('results')
+    setScreen('map')
+  }
+
+  const handleSelectFavoriteForMap = async (fav: Favorite) => {
+    stopAllVoice()
+    setTextSheetOpen(false)
+    setFurMode('idle')
+    setFeedbackOverrideLot(null)
+    setIsMapNavigating(false)
+    setKakaoNaviIframeUrl(null)
+
+    const staticLots = await loadStaticLots()
+    const matched = staticLots.find((l) => l.id === fav.lotId)
+    const lotCenter: GeoPoint & { label: string } = matched
+      ? { lat: matched.lat, lng: matched.lng, label: matched.name }
+      : { ...(userLocation ?? DEFAULT_ORIGIN), label: fav.name }
+
+    const originPoint = userLocation ?? DEFAULT_ORIGIN
+    const rankedLot: RankedLot = matched
+      ? {
+          ...matched,
+          distanceM: Math.round(distanceM(originPoint, matched)),
+          favorite: true,
+          realtimeFresh: isFresh(matched),
+          openNow: isOpenNow(matched),
+        }
+      : {
+          id: fav.lotId,
+          name: fav.name,
+          address: fav.address,
+          lat: lotCenter.lat,
+          lng: lotCenter.lng,
+          operator: '공영',
+          kind: '노외',
+          feePerHour: 0,
+          feeUnknown: true,
+          freeBaseMinutes: 0,
+          open24h: true,
+          openTime: '0000',
+          closeTime: '2400',
+          realtime: null,
+          distanceM: 0,
+          favorite: true,
+          realtimeFresh: false,
+          openNow: true,
+        }
+
+    const result: SearchResult = {
+      query: createDefaultParkingQuery({ intent: 'search_parking', area: fav.name }),
+      center: lotCenter,
+      lots: [rankedLot],
+      searchedAt: new Date().toISOString(),
+      demo: false,
+    }
+
+    setSearchResult(result)
+    setSelectedLotIndex(0)
+    setLastVisitedLotId(fav.lotId)
+    setMapReturnScreen('my')
     setScreen('map')
   }
 
@@ -1563,7 +1757,7 @@ export default function App() {
                 setFurMode('idle')
                 if (screen === 'save_sheet') setScreen('satisfaction')
                 else if (screen === 'satisfaction') setScreen('map')
-                else setScreen('results')
+                else setScreen(mapReturnScreen)
               }}
             >
               <ArrowBackIcon />
@@ -1576,9 +1770,11 @@ export default function App() {
                 ? '주차장 상세'
                 : screen === 'satisfaction' || screen === 'save_sheet'
                   ? '주차 완료 확인'
-                  : screen === 'settings'
-                    ? '설정'
-                    : 'Spotty'}
+                  : screen === 'my'
+                    ? 'MY'
+                    : screen === 'settings'
+                      ? '설정'
+                      : 'Spotty'}
           </h1>
         </div>
 
@@ -1742,7 +1938,9 @@ export default function App() {
                     }}
                     title={lastQuerySource === 'llm' ? 'Gemma-3-270m 온디바이스 AI 모델로 해석됨' : '규칙 엔진으로 해석됨'}
                   >
-                    {lastQuerySource === 'llm' ? (
+                    {lastRuleReason === 'my_parking' ? (
+                      <>내 주차장 · 규칙</>
+                    ) : lastQuerySource === 'llm' ? (
                       <>AI{lastQueryLatencyMs !== null && ` · ${(lastQueryLatencyMs / 1000).toFixed(1)}초`}</>
                     ) : (
                       <>규칙 · {lastQueryLatencyMs !== null ? `${(lastQueryLatencyMs / 1000).toFixed(1)}초` : '0.0초'}{lastRuleReason ? ` · ${formatRuleReason(lastRuleReason)}` : ''}</>
@@ -1849,7 +2047,9 @@ export default function App() {
                       }}
                       title={lastQuerySource === 'llm' ? 'Gemma-3-270m 온디바이스 AI 모델로 해석됨' : '규칙 엔진으로 해석됨'}
                     >
-                      {lastQuerySource === 'llm' ? (
+                      {lastRuleReason === 'my_parking' ? (
+                        <>내 주차장 · 규칙</>
+                      ) : lastQuerySource === 'llm' ? (
                         <>AI{lastQueryLatencyMs !== null && ` · ${(lastQueryLatencyMs / 1000).toFixed(1)}초`}</>
                       ) : (
                         <>규칙 · {lastQueryLatencyMs !== null ? `${(lastQueryLatencyMs / 1000).toFixed(1)}초` : '0.0초'}{lastRuleReason ? ` · ${formatRuleReason(lastRuleReason)}` : ''}</>
@@ -2180,7 +2380,129 @@ export default function App() {
           </div>
         )}
 
-        {/* ⑦ 설정 화면 */}
+        {/* ⑦ MY 화면 */}
+        {screen === 'my' && (
+          <div className="settings-screen my-screen">
+            {/* 카카오 계정 카드 */}
+            <section className="settings-section" aria-labelledby="my-account-heading">
+              <div className="settings-section__header">
+                <h2 id="my-account-heading" className="settings-section__title">
+                  카카오 계정
+                </h2>
+              </div>
+              <div className="settings-group">
+                <div className="setting-block">
+                  <div className="setting-block__row" style={{ alignItems: 'center' }}>
+                    <div>
+                      <span className="setting-block__label" style={{ display: 'block' }}>
+                        카카오 계정
+                      </span>
+                      <span style={{ fontSize: 13, opacity: 0.75 }}>
+                        {userSession.loggedIn
+                          ? `${userSession.nickname}님으로 로그인됨`
+                          : '로그인되지 않음'}
+                      </span>
+                    </div>
+                    {userSession.loggedIn && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ minHeight: 40, width: 'auto', padding: '0 16px' }}
+                        onClick={async () => {
+                          await logoutUser()
+                          setUserSession({ loggedIn: false })
+                          const favs = await fetchFavoritesUnified(false)
+                          setFavorites(favs)
+                          showToast('로그아웃되었어요')
+                        }}
+                      >
+                        로그아웃
+                      </button>
+                    )}
+                  </div>
+                  {!userSession.loggedIn && (
+                    <p className="setting-block__hint" style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--subtext)', lineHeight: 1.5 }}>
+                      주차 후 '좋았어요'를 누르면 카카오로 저장할 수 있어요
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* 저장한 주차장 */}
+            <section className="settings-section" aria-labelledby="my-fav-heading">
+              <div className="settings-section__header">
+                <h2 id="my-fav-heading" className="settings-section__title">
+                  저장한 주차장
+                </h2>
+                <span className="settings-section__count tabular">
+                  {favorites.length}곳
+                </span>
+              </div>
+
+              {favorites.length === 0 ? (
+                <div className="settings-group">
+                  <div className="fav-empty" style={{ padding: '36px 16px', textAlign: 'center', lineHeight: 1.6, color: 'var(--subtext)', fontSize: 14 }}>
+                    아직 저장한 주차장이 없어요. 주차 후 '좋았어요'를 누르면 저장할 수 있어요.
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="settings-group">
+                    {visibleFavorites.map((fav) => (
+                      <div
+                        key={`${fav.lotId}-${fav.destCell}`}
+                        className="fav-item"
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => handleSelectFavoriteForMap(fav)}
+                      >
+                        <div className="fav-item__info">
+                          <p className="fav-item__name">{fav.name}</p>
+                          <p className="fav-item__addr">{fav.address}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="fav-remove-btn"
+                          aria-label={`${fav.name} 삭제`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleRemoveSingleFavorite(fav)
+                          }}
+                        >
+                          <CloseIcon size={18} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {hasMoreFavorites && (
+                    <div style={{ marginTop: 12 }}>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setMyVisibleCount((prev) => prev + 5)}
+                      >
+                        더 보기 (남은 {favorites.length - myVisibleCount}곳)
+                      </button>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="btn-danger-outline"
+                      onClick={() => setConfirmClearOpen(true)}
+                    >
+                      전체 삭제
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* ⑧ 설정 화면 */}
         {screen === 'settings' && (
           <div className="settings-screen">
             {/* ① AI 모델 (온디바이스 Gemma-3-270m) */}
@@ -2440,96 +2762,10 @@ export default function App() {
                     ))}
                   </div>
                 </div>
-
-                {/* 카카오 계정 로그인 상태 */}
-                <div className="setting-block">
-                  <div className="setting-block__row" style={{ alignItems: 'center' }}>
-                    <div>
-                      <span className="setting-block__label" style={{ display: 'block' }}>
-                        카카오 계정
-                      </span>
-                      <span style={{ fontSize: 13, opacity: 0.75 }}>
-                        {userSession.loggedIn
-                          ? `${userSession.nickname}님으로 로그인됨`
-                          : '로그인되지 않음'}
-                      </span>
-                    </div>
-                    {userSession.loggedIn && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        style={{ minHeight: 40, width: 'auto', padding: '0 16px' }}
-                        onClick={async () => {
-                          await logoutUser()
-                          setUserSession({ loggedIn: false })
-                          const favs = await fetchFavoritesUnified(false)
-                          setFavorites(favs)
-                          showToast('로그아웃되었어요')
-                        }}
-                      >
-                        로그아웃
-                      </button>
-                    )}
-                  </div>
-                  {!userSession.loggedIn && (
-                    <p className="setting-block__hint" style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.7 }}>
-                      주차 완료 후 만족도 조사에서 카카오 계정으로 즐겨찾기를 동기화할 수 있어요.
-                    </p>
-                  )}
-                </div>
               </div>
             </section>
 
-            {/* ③ 저장된 주차장 */}
-            <section className="settings-section" aria-labelledby="fav-heading">
-              <div className="settings-section__header">
-                <h2 id="fav-heading" className="settings-section__title">
-                  저장된 주차장
-                </h2>
-                <span className="settings-section__count tabular">
-                  {favorites.length}곳
-                </span>
-              </div>
-
-              <div className="settings-group">
-                {favorites.length === 0 ? (
-                  <div className="fav-empty">
-                    아직 저장된 주차장이 없습니다.
-                  </div>
-                ) : (
-                  favorites.map((fav) => (
-                    <div key={`${fav.lotId}-${fav.destCell}`} className="fav-item">
-                      <div className="fav-item__info">
-                        <p className="fav-item__name">{fav.name}</p>
-                        <p className="fav-item__addr">{fav.address}</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="fav-remove-btn"
-                        aria-label={`${fav.name} 삭제`}
-                        onClick={() => handleRemoveSingleFavorite(fav)}
-                      >
-                        <CloseIcon size={18} />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {favorites.length > 0 && (
-                <div style={{ marginTop: 12 }}>
-                  <button
-                    type="button"
-                    className="btn-danger-outline"
-                    onClick={() => setConfirmClearOpen(true)}
-                  >
-                    즐겨찾기 전체 삭제
-                  </button>
-                </div>
-              )}
-            </section>
-
-            {/* ④ 개발자 모드 (?dev=1 주소로 활성화) */}
+            {/* ③ 개발자 모드 (?dev=1 주소로 활성화) */}
             {devMode && (
               <section className="settings-section" aria-labelledby="dev-mode-heading">
                 <div className="settings-section__header">
@@ -3001,7 +3237,7 @@ export default function App() {
         </aside>
       )}
 
-      {/* 하단 탭 (음성 안내 / 주차장 / 설정) */}
+      {/* 하단 탭 (음성 안내 / 주차장 / MY / 설정) */}
       {!hideBottomNav && (
         <nav className="bottom-nav" aria-label="주요 메뉴">
           <div className="bottom-nav__inner">
@@ -3039,12 +3275,28 @@ export default function App() {
             <button
               type="button"
               className={`bottom-nav__tab ${
+                screen === 'my' ? 'bottom-nav__tab--active' : ''
+              }`}
+              onClick={() => {
+                stopAllVoice()
+                setFurMode('idle')
+                setMyVisibleCount(5)
+                void fetchFavoritesUnified(userSession.loggedIn).then(setFavorites)
+                setScreen('my')
+              }}
+            >
+              <UserIcon size={22} />
+              <span>MY</span>
+            </button>
+
+            <button
+              type="button"
+              className={`bottom-nav__tab ${
                 screen === 'settings' ? 'bottom-nav__tab--active' : ''
               }`}
               onClick={() => {
                 stopAllVoice()
                 setFurMode('idle')
-                void fetchFavoritesUnified(userSession.loggedIn).then(setFavorites)
                 setRecentLogs(getRecentQueryLogs())
                 setScreen('settings')
               }}

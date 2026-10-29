@@ -59,6 +59,8 @@ export function formatRuleReason(reason?: RuleReason): string {
       return '오류';
     case 'worker_missing':
       return '워커 없음';
+    case 'my_parking':
+      return '내 주차장';
     default:
       return '';
   }
