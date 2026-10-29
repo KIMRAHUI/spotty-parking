@@ -1,0 +1,578 @@
+{
+  "extractor": "gemma3-270m-lora-post",
+  "n": 131,
+  "json_valid_rate": 1.0,
+  "exact_match": 0.664,
+  "field_acc": 0.966,
+  "area_acc": 0.863,
+  "by_tag": {
+    "basic": "13/17",
+    "fee": "10/24",
+    "follow_up": "11/12",
+    "implicit": "6/17",
+    "negation": "8/12",
+    "out_of_scope": "14/14",
+    "parking_rule": "11/14",
+    "place_name": "10/13",
+    "radius": "11/15",
+    "stt_noise": "6/15"
+  },
+  "by_tag_rate": {
+    "basic": 0.765,
+    "fee": 0.417,
+    "follow_up": 0.917,
+    "implicit": 0.353,
+    "negation": 0.667,
+    "out_of_scope": 1.0,
+    "parking_rule": 0.786,
+    "place_name": 0.769,
+    "radius": 0.733,
+    "stt_noise": 0.4
+  },
+  "latency_avg_s": 0.0,
+  "latency_max_s": 0.0,
+  "failures": [
+    {
+      "id": "q002",
+      "query": "여의도에 공영주차장 있어?",
+      "wrong(gold, pred)": {
+        "area": [
+          "여의도",
+          null
+        ],
+        "place_name": [
+          null,
+          "여의도공영주차장"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":\"여의도공영주차장\",\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":\"공영\",\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q009",
+      "query": "지금 들어갈 수 있는 주차장 주변에 있니",
+      "wrong(gold, pred)": {
+        "open_now": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":true,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q010",
+      "query": "이태원역 밤새 주차할 수 있는 곳",
+      "wrong(gold, pred)": {
+        "open_24h": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"이태원역\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q013",
+      "query": "성수역 근처 바로 주차 가능한 곳",
+      "wrong(gold, pred)": {
+        "open_now": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"성수역\",\"place_name\":null,\"near_me\":true,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q015",
+      "query": "30분에 천원 이하인 데 있어?",
+      "wrong(gold, pred)": {
+        "max_fee_per_hour": [
+          2000,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q016",
+      "query": "한 시간에 이천원 넘지 않는 주차장 찾아줘",
+      "wrong(gold, pred)": {
+        "max_fee_per_hour": [
+          2000,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q018",
+      "query": "시청역 십분에 오백원짜리 주차장 있나",
+      "wrong(gold, pred)": {
+        "max_fee_per_hour": [
+          3000,
+          null
+        ],
+        "free_only": [
+          false,
+          true
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"시청역\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":true,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q020",
+      "query": "한시간에 오천원 이하로 주차할 곳 건대역",
+      "wrong(gold, pred)": {
+        "area": [
+          "건대입구역",
+          "건대역"
+        ],
+        "max_fee_per_hour": [
+          5000,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"건대역\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q022",
+      "query": "1시간에 만원 이하인 주차장 명동 근처",
+      "wrong(gold, pred)": {
+        "area": [
+          "명동역",
+          "1시간에 만원 이하"
+        ],
+        "max_fee_per_hour": [
+          10000,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"1시간에 만원 이하\",\"place_name\":null,\"near_me\":true,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q023",
+      "query": "30분에 2000원 안쪽으로 가능한 곳 서초역",
+      "wrong(gold, pred)": {
+        "area": [
+          "서초역",
+          null
+        ],
+        "max_fee_per_hour": [
+          4000,
+          2000
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":2000,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q024",
+      "query": "돈 안 받는 무료 주차장 역삼역 주변",
+      "wrong(gold, pred)": {
+        "area": [
+          "역삼역",
+          null
+        ],
+        "near_me": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":true,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q025",
+      "query": "시간당 천오백원짜리 싼 주차장 있나",
+      "wrong(gold, pred)": {
+        "max_fee_per_hour": [
+          1500,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q026",
+      "query": "10분에 천원 이하로 세울 수 있는 곳",
+      "wrong(gold, pred)": {
+        "max_fee_per_hour": [
+          6000,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q027",
+      "query": "시간당 2천원 이하 공영주차장 광화문",
+      "wrong(gold, pred)": {
+        "area": [
+          "광화문",
+          "시간당"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"시간당\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":2000,\"free_only\":false,\"operator_type\":\"공영\",\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q031",
+      "query": "여의도역 300미터 반경 주차장",
+      "wrong(gold, pred)": {
+        "area": [
+          "여의도역",
+          "여의도"
+        ]
+      },
+      "raw_output": "{\"intent\": \"search_parking\", \"area\": \"여의도역\", \"radius_m\": 300}"
+    },
+    {
+      "id": "q032",
+      "query": "여기서 반 키로 안으로 갈 수 있는 곳",
+      "wrong(gold, pred)": {
+        "near_me": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":500,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q036",
+      "query": "도보 5분 거리 400m 안쪽 주차장",
+      "wrong(gold, pred)": {
+        "near_me": [
+          true,
+          false
+        ],
+        "radius_m": [
+          400,
+          500
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":500,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q039",
+      "query": "여기서 200미터 안에 차 댈 곳 있어?",
+      "wrong(gold, pred)": {
+        "near_me": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":200,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q044",
+      "query": "돈 안 내고 댈 수 있는 데",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ],
+        "free_only": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"out_of_scope\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q046",
+      "query": "홍대 놀러왔는데 차 어디 두면 안전해",
+      "wrong(gold, pred)": {
+        "area": [
+          "홍대입구역",
+          "홍대"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"홍대\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q047",
+      "query": "가로수길 가려는데 주차 해결할 곳 있니",
+      "wrong(gold, pred)": {
+        "area": [
+          "신사역",
+          "가로수길"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"가로수길\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q048",
+      "query": "오늘 밤 차 맡겨둘 곳 찾아봐 종로 쪽에",
+      "wrong(gold, pred)": {
+        "area": [
+          "종로",
+          "오늘 밤"
+        ],
+        "open_24h": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"오늘 밤\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q050",
+      "query": "한강공원 피크닉 갈 때 파킹하기 편한 주차장",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ],
+        "area": [
+          "여의도",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"out_of_scope\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q051",
+      "query": "내 차 지금 어디다 세워야 제일 싸",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ],
+        "near_me": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"out_of_scope\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q057",
+      "query": "공영 말고 시설 좋은 민영으로 찾아봐",
+      "wrong(gold, pred)": {
+        "operator_type": [
+          "민영",
+          "공영"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":\"공영\",\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q059",
+      "query": "종로 민영 말고 공영으로 1시간에 3천원 이하",
+      "wrong(gold, pred)": {
+        "area": [
+          "종로",
+          "종로3가역"
+        ]
+      },
+      "raw_output": "{\"intent\": \"search_parking\", \"area\": \"종로\", \"operator_type\": \"공영\", \"max_fee_per_hour\": 3000}"
+    },
+    {
+      "id": "q062",
+      "query": "홍대 주변 사설 말고 구에서 하는 주차장",
+      "wrong(gold, pred)": {
+        "area": [
+          "홍대입구역",
+          "홍대"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"홍대\",\"place_name\":null,\"near_me\":true,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":\"공영\",\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q063",
+      "query": "돈 내는 유료 말고 무료로만 찾아",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ],
+        "free_only": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"out_of_scope\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q066",
+      "query": "이마트 역삼점 주차할 자리 있어?",
+      "wrong(gold, pred)": {
+        "place_name": [
+          "이마트",
+          "이마트 역삼점"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":\"이마트 역삼점\",\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q073",
+      "query": "강남교보타워 빌딩 주차장 열려있어?",
+      "wrong(gold, pred)": {
+        "place_name": [
+          "강남교보타워",
+          "강남교보타워 빌딩"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":\"강남교보타워 빌딩\",\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q075",
+      "query": "삼성서울병원 주차장 24시간 하나요",
+      "wrong(gold, pred)": {
+        "place_name": [
+          "삼성서울병원",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":true,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q077",
+      "query": "주차 위반 과태료 얼마야",
+      "wrong(gold, pred)": {
+        "intent": [
+          "parking_rule",
+          "out_of_scope"
+        ]
+      },
+      "raw_output": "{\"intent\":\"out_of_scope\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q082",
+      "query": "공영주차장에서 요금 안 내고 도망가면 가산금 몇 배야",
+      "wrong(gold, pred)": {
+        "intent": [
+          "parking_rule",
+          "search_parking"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":\"공영\",\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q086",
+      "query": "주차장 조례에 나온 1급지 2급지 요금 차이가 뭐야",
+      "wrong(gold, pred)": {
+        "intent": [
+          "parking_rule",
+          "search_parking"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"주차장\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q099",
+      "query": "지금 자리 있는 곳만 골라서 1번으로 가자",
+      "wrong(gold, pred)": {
+        "open_now": [
+          false,
+          true
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":true,\"open_24h\":false,\"has_space_now\":true,\"exclude_current\":false,\"target_ref\":\"1번\"}"
+    },
+    {
+      "id": "q118",
+      "query": "홍데 입구 주차 장 어디 있어",
+      "wrong(gold, pred)": {
+        "area": [
+          "홍대입구역",
+          "홍데"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"홍데\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q119",
+      "query": "잠씰역 공용 주차장",
+      "wrong(gold, pred)": {
+        "operator_type": [
+          "공영",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"잠씰역\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q120",
+      "query": "여이도 무료 주차",
+      "wrong(gold, pred)": {
+        "area": [
+          "여의도",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":true,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q121",
+      "query": "선능역 이십사시간 주차되는곳",
+      "wrong(gold, pred)": {
+        "area": [
+          "선릉역",
+          null
+        ],
+        "open_24h": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q122",
+      "query": "건대 입구 쪽에 차 댈 곳",
+      "wrong(gold, pred)": {
+        "area": [
+          "건대입구역",
+          "건대"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"건대\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q123",
+      "query": "영등포 역 시간당 삼천 원 이하",
+      "wrong(gold, pred)": {
+        "max_fee_per_hour": [
+          3000,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"영등포역\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q124",
+      "query": "용산 녁 주차장 지금 되나",
+      "wrong(gold, pred)": {
+        "open_now": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"용산역\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q127",
+      "query": "사천 원 이하야 주차장 교대 녁 근처",
+      "wrong(gold, pred)": {
+        "area": [
+          "교대역",
+          null
+        ],
+        "max_fee_per_hour": [
+          4000,
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":null,\"place_name\":null,\"near_me\":true,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    },
+    {
+      "id": "q131",
+      "query": "종로 3 가 녁 빈 자리 잇는 주차장",
+      "wrong(gold, pred)": {
+        "has_space_now": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"종로 3 가 녁\",\"place_name\":null,\"near_me\":false,\"radius_m\":null,\"max_fee_per_hour\":null,\"free_only\":false,\"operator_type\":null,\"open_now\":false,\"open_24h\":false,\"has_space_now\":false,\"exclude_current\":false,\"target_ref\":null}"
+    }
+  ],
+  "elapsed_seconds": 498.92,
+  "timing_note": "Colab GPU 기준, 폰 속도 아님 (postprocessed)"
+}

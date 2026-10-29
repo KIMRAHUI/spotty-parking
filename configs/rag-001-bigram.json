@@ -1,0 +1,9 @@
+{
+  "run_name": "rag-001-bigram",
+  "rag": {
+    "ordinance_chunks_path": "data/processed/ordinance_chunks.json",
+    "testset_path": "eval/ordinance_testset.jsonl",
+    "top_k": 3,
+    "score_threshold": 0.5
+  }
+}

@@ -1,0 +1,34 @@
+# 비밀값 (절대 Git 에 올리지 않음)
+.env
+.env.*
+!.env.example
+web/.env
+web/.env.*
+!web/.env.example
+
+# 파이썬
+.venv/
+__pycache__/
+*.pyc
+logs/
+*.log
+outputs/
+data/raw/
+data/cache/
+data/processed/
+
+# 프론트
+node_modules/
+web/dist/
+
+# 모델 파일 (허깅페이스에 올림)
+models/
+
+# 도구 캐시·Colab 업로드용 묶음 (다시 만들 수 있음)
+.pytest_cache/
+.ruff_cache/
+colab_bundle*.zip
+.vercel/
+
+# 안티그래비티 검증 스크린샷
+web/scratch/

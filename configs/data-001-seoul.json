@@ -1,0 +1,10 @@
+{
+  "run_name": "data-001-seoul",
+  "data": {
+    "region": "서울",
+    "raw_dir": "data/raw",
+    "processed_dir": "data/processed",
+    "realtime_fresh_minutes": 20,
+    "coord_match_max_m": 150
+  }
+}

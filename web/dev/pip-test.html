@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <title>Voice Copilot · PIP 플로팅 테스트</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px;
+        background: #ffffff;
+        color: #0f172a;
+        font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .container {
+        width: 100%;
+        max-width: 390px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+      }
+      h1 {
+        font-size: 20px;
+        font-weight: 700;
+        margin: 0;
+        letter-spacing: -0.02em;
+      }
+      .desc {
+        font-size: 14px;
+        color: #64748b;
+        margin: 0;
+        text-align: center;
+        line-height: 1.45;
+      }
+      .preview-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+      #preview-canvas {
+        width: 160px;
+        height: 160px;
+        border-radius: 16px;
+        display: block;
+      }
+      .status-text {
+        font-size: 14px;
+        font-weight: 600;
+        color: #2563eb;
+        min-height: 20px;
+        text-align: center;
+      }
+      .status-text--error {
+        color: #dc2626;
+      }
+      .chip-row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .chip-btn {
+        min-height: 40px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #0f172a;
+        font-size: 13px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .actions {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .btn-primary {
+        width: 100%;
+        min-height: 56px;
+        border: none;
+        border-radius: 16px;
+        background: #ea580c;
+        color: #ffffff;
+        font-size: 17px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .btn-primary:active {
+        background: #c2410c;
+      }
+      .btn-secondary {
+        width: 100%;
+        min-height: 56px;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        background: #f8fafc;
+        color: #0f172a;
+        font-size: 16px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+        text-decoration: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .btn-secondary:active {
+        background: #f1f5f9;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>PIP 플로팅 안내 테스트</h1>
+      <p class="desc">
+        작은 털공 창(데스크톱 140x140, 영상 PIP 160x160)과 우측 하단 10px 상태 점을 띄웁니다.
+      </p>
+
+      <div class="preview-box">
+        <canvas id="preview-canvas" width="160" height="160"></canvas>
+        <div class="chip-row">
+          <button type="button" class="chip-btn" data-status="available">여유 (초록)</button>
+          <button type="button" class="chip-btn" data-status="full">만차 (빨강)</button>
+          <button type="button" class="chip-btn" data-status="unknown">정보 없음 (회색)</button>
+        </div>
+        <div class="chip-row">
+          <button type="button" class="chip-btn" data-theme="light">라이트 배경</button>
+          <button type="button" class="chip-btn" data-theme="dark">다크 배경</button>
+        </div>
+        <div id="status-msg" class="status-text">준비 완료</div>
+      </div>
+
+      <div class="actions">
+        <button id="btn-pip" type="button" class="btn-primary">플로팅 시작</button>
+        <a
+          id="btn-kakao"
+          href="https://map.kakao.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-secondary"
+        >
+          카카오맵 열기
+        </a>
+      </div>
+    </div>
+
+    <script type="module">
+      import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
+      import * as floatingBall from '../src/lib/floatingBall'
+
+      const params = new URLSearchParams(window.location.search)
+      const initTheme = params.get('theme') === 'dark' ? 'dark' : 'light'
+      const initStatus = params.get('status') || 'available'
+
+      floatingBall.prepare(initTheme)
+      floatingBall.setStatus(initStatus)
+
+      const previewCanvas = document.getElementById('preview-canvas')
+      const previewCtx = previewCanvas.getContext('2d')
+      const btnPip = document.getElementById('btn-pip')
+      const statusMsg = document.getElementById('status-msg')
+
+      function syncPreview() {
+        const src = floatingBall.getCanvas()
+        if (src && previewCtx) {
+          previewCtx.clearRect(0, 0, 160, 160)
+          previewCtx.drawImage(src, 0, 0, 160, 160)
+        }
+        requestAnimationFrame(syncPreview)
+      }
+      requestAnimationFrame(syncPreview)
+
+      document.querySelectorAll('[data-status]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const st = btn.getAttribute('data-status')
+          floatingBall.setStatus(st)
+          statusMsg.textContent = `상태 변경: ${st}`
+        })
+      })
+
+      document.querySelectorAll('[data-theme]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const th = btn.getAttribute('data-theme')
+          floatingBall.setTheme(th)
+          statusMsg.textContent = `테마 변경: ${th}`
+        })
+      })
+
+      const statuses = ['available', 'full', 'unknown']
+      let statusIdx = 0
+      setInterval(() => {
+        if (floatingBall.isActive()) {
+          statusIdx = (statusIdx + 1) % statuses.length
+          floatingBall.setStatus(statuses[statusIdx])
+        }
+      }, 5000)
+
+      btnPip.addEventListener('click', async () => {
+        if (floatingBall.isActive()) {
+          floatingBall.stop()
+          btnPip.textContent = '플로팅 시작'
+          statusMsg.textContent = '플로팅 종료됨'
+          return
+        }
+        const ok = await floatingBall.start()
+        if (!ok) {
+          statusMsg.classList.add('status-text--error')
+          statusMsg.textContent = '이 기기는 PIP 를 지원하지 않아요'
+        } else {
+          statusMsg.classList.remove('status-text--error')
+          btnPip.textContent = '플로팅 닫기'
+          statusMsg.textContent = '플로팅 실행 중'
+        }
+      })
+    </script>
+  </body>
+</html>

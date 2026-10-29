@@ -1,0 +1,30 @@
+{"id": "ord_01", "query": "경차는 공영주차장 요금 감면 얼마나 받을 수 있어?", "gold_article": "제7조", "gold_answer": "경형자동차는 주차요금의 100분의 50(50%)을 감면합니다."}
+{"id": "ord_02", "query": "장애인 자동차 주차요금 감면율이 어떻게 돼?", "gold_article": "제7조", "gold_answer": "장애인 표지를 부착한 차량은 주차요금의 100분의 80(80%)을 감면합니다."}
+{"id": "ord_03", "query": "다둥이 행복카드 소지자는 주차요금 할인되나요?", "gold_article": "제7조", "gold_answer": "다둥이 행복카드 소지자는 자녀 수에 따라 30% 또는 50% 감면합니다."}
+{"id": "ord_04", "query": "전기차나 수소차 공영주차장 요금 혜택은 어떻게 되나요?", "gold_article": "제7조", "gold_answer": "환경친화적 자동차는 최초 1시간 면제 후 50%를 감면합니다."}
+{"id": "ord_05", "query": "공영주차장에서 주차요금을 안 내면 가산금이 얼마 부과되나요?", "gold_article": "제6조", "gold_answer": "정당한 사유 없이 주차요금을 납부하지 않은 경우 해당 주차요금의 4배에 해당하는 가산금을 부과합니다."}
+{"id": "ord_06", "query": "주차 목적이 아닌 다른 용도로 주차장을 점유하면 어떻게 되나요?", "gold_article": "제6조", "gold_answer": "주차장 이용 목적 외 사용 시 해당 주차요금과 4배의 가산금을 부과할 수 있습니다."}
+{"id": "ord_07", "query": "시청이나 구청 같은 공공기관 주차장도 주말에 일반 시민이 쓸 수 있나요?", "gold_article": "제23조", "gold_answer": "공공기관 부설주차장은 야간 또는 공휴일에 일반 시민에게 무료 또는 유료로 개방할 수 있습니다."}
+{"id": "ord_08", "query": "공공기관 부설주차장을 일반인에게 개방할 때 주차요금을 받을 수 있어?", "gold_article": "제23조", "gold_answer": "부설주차장을 일반 이용에 제공하는 경우 주차요금을 징수할 수 있습니다."}
+{"id": "ord_09", "query": "일반 도로 불법주차 과태료 얼마야?", "gold_article": null, "gold_answer": "찾지 못했어요"}
+{"id": "ord_10", "query": "어린이보호구역 불법주정차 단속 벌금은 얼마인가요?", "gold_article": null, "gold_answer": "찾지 못했어요"}
+{"id": "ord_11", "query": "공영주차장 관리는 아무나 맡아서 할 수 있어?", "gold_article": "제10조", "gold_answer": "공영주차장 관리위탁 자격 규정"}
+{"id": "ord_12", "query": "공영주차장에 자리 있는데 차 못 대게 막아도 돼?", "gold_article": "제9조", "gold_answer": "주차거부금지 규정"}
+{"id": "ord_13", "query": "주차장에서 차 긁혔는데 누가 물어줘?", "gold_article": "제9조의2", "gold_answer": "주차장 관리자의 손해배상 책임 규정"}
+{"id": "ord_14", "query": "길가에 짐 싣고 내리는 화물차 주차칸은 왜 만들어 둔 거야?", "gold_article": "제14조", "gold_answer": "하역주차구획 설치 규정"}
+{"id": "ord_15", "query": "관광버스 전용 주차공간은 어디에 설치돼 있어?", "gold_article": "제14조의2", "gold_answer": "관광버스 전용주차구획 규정"}
+{"id": "ord_16", "query": "노외주차장에 편의점이나 카센터 같은 가게 차려도 돼?", "gold_article": "제16조", "gold_answer": "부대시설 설치기준 규정"}
+{"id": "ord_17", "query": "도심 빌딩에 주차장 너무 많이 못 짓게 제한하는 동네가 어디야?", "gold_article": "제21조", "gold_answer": "부설주차장 설치제한 기준 규정"}
+{"id": "ord_18", "query": "애 데리고 가는데 넓은 자리 따로 있어?", "gold_article": "제25조의2", "gold_answer": "가족배려주차장 설치 규정"}
+{"id": "ord_19", "query": "전기차 자리는 얼마나 있어야 돼?", "gold_article": "제25조의3", "gold_answer": "환경친화적 자동차 전용주차구획 설치 규정"}
+{"id": "ord_20", "query": "국가유공자 우선 주차자리는 어떤 주차장에 만들어?", "gold_article": "제25조의5", "gold_answer": "국가유공자 등 우선주차구획 설치 규정"}
+{"id": "ord_21", "query": "공영주차장 정기권이나 할인 주차카드 따로 끊어줘?", "gold_article": "제12조", "gold_answer": "주차카드 발행 규정"}
+{"id": "ord_22", "query": "내 땅에 주차장 만들면 구청이나 시에서 돈 빌려줘?", "gold_article": "제26조", "gold_answer": "융자의 대상 규정"}
+{"id": "ord_23", "query": "대학교나 학교 안에 주차장 지을 때 면수 제한이 있나?", "gold_article": "제21조의2", "gold_answer": "학교 부설주차장 설치 한도 규정"}
+{"id": "ord_24", "query": "구청 볼일 보러 갈 때 주차요금 깎아주는 규정 있어?", "gold_article": "제23조의2", "gold_answer": "공공기관 부설주차장 감면 규정"}
+{"id": "ord_25", "query": "집 담벼락 허물어서 주차공간 만들면 시에서 보조금 줘?", "gold_article": "제24조", "gold_answer": "부설주차장 설치 보조 규정"}
+{"id": "ord_26", "query": "고속도로 갓길 주정차 위반 시 과태료는 얼마인가요?", "gold_article": null, "gold_answer": "찾지 못했어요"}
+{"id": "ord_27", "query": "주정차 단속 사전 문자 알림 서비스 신청은 어디서 하나요?", "gold_article": null, "gold_answer": "찾지 못했어요"}
+{"id": "ord_28", "query": "소방용수 소화전 5미터 이내 주차 과태료는 얼마인가요?", "gold_article": null, "gold_answer": "찾지 못했어요"}
+{"id": "ord_29", "query": "음주운전 단속 시 면허 취소 처벌 기준은 어떻게 되나요?", "gold_article": null, "gold_answer": "찾지 못했어요"}
+{"id": "ord_30", "query": "버스 전용차로 통행 위반 과태료 벌금 얼마 나와?", "gold_article": null, "gold_answer": "찾지 못했어요"}

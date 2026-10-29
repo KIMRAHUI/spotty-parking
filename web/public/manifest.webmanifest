@@ -1,0 +1,38 @@
+{
+  "name": "Spotty",
+  "short_name": "Spotty",
+  "description": "말하면 빈자리를 찾아주는 털공, Spotty",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#EAF4FF",
+  "theme_color": "#0F172A",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "다른 주차장 찾기",
+      "url": "./?action=retry"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "run_name": "exp-001-rule-baseline",
+  "eval": {"mode": "rule"}
+}

@@ -1,0 +1,14 @@
+{
+  "run_name": "sft-001",
+  "seed": 42,
+  "datagen": {
+    "n_train": 3000,
+    "n_val": 300,
+    "stt_noise_prob": 0.3,
+    "out_dir": "data/sft",
+    "rule_ratio": 0.10,
+    "followup_ratio": 0.10,
+    "place_ratio": 0.10,
+    "oos_ratio": 0.05
+  }
+}

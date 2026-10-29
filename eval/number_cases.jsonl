@@ -1,0 +1,23 @@
+{"input": "천원", "expected": "1000원"}
+{"input": "천오백원", "expected": "1500원"}
+{"input": "이천원", "expected": "2000원"}
+{"input": "이천오백원", "expected": "2500원"}
+{"input": "삼천 원", "expected": "3000원"}
+{"input": "사천 원", "expected": "4000원"}
+{"input": "오천원", "expected": "5000원"}
+{"input": "만원", "expected": "10000원"}
+{"input": "1만 원", "expected": "10000원"}
+{"input": "오백원", "expected": "500원"}
+{"input": "30분에 1000원", "expected": "시간당 2000원"}
+{"input": "30분에 천원", "expected": "시간당 2000원"}
+{"input": "10분에 500원", "expected": "시간당 3000원"}
+{"input": "10분에 오백원", "expected": "시간당 3000원"}
+{"input": "10분에 천원", "expected": "시간당 6000원"}
+{"input": "15분에 1000원", "expected": "시간당 4000원"}
+{"input": "한 시간에 2000원", "expected": "시간당 2000원"}
+{"input": "1시간에 3000원", "expected": "시간당 3000원"}
+{"input": "한시간에 이천원", "expected": "시간당 2000원"}
+{"input": "30분에 천원 이하인 데 있어?", "expected": "시간당 2000원 이하인 데 있어?"}
+{"input": "한 시간에 이천원 넘지 않는 주차장 찾아줘", "expected": "시간당 2000원 넘지 않는 주차장 찾아줘"}
+{"input": "시청역 십분에 오백원짜리 주차장 있나", "expected": "시청역 시간당 3000원짜리 주차장 있나"}
+{"input": "3000 원이야", "expected": "3000원 이하"}

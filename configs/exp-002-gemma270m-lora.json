@@ -1,0 +1,18 @@
+{
+  "run_name": "exp-002-gemma270m-lora",
+  "model": {
+    "base_model": "google/gemma-3-270m-it",
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "max_new_tokens": 160
+  },
+  "train": {
+    "lr": 0.0002,
+    "epochs": 3,
+    "batch_size": 16,
+    "max_seq_len": 512
+  },
+  "eval": {
+    "mode": "lora"
+  }
+}
