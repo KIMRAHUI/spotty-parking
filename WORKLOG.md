@@ -662,3 +662,10 @@ npx cloudflared tunnel --url http://localhost:5173   # https://○○.trycloudfl
        - `web/screenshots/08_my_light.png`
        - `web/screenshots/08_my_dark.png`
    - `web/` lint/build: `npm run lint` 통과, `npm run build` 통과.
+
+### 10/29 오후: 지명 사전 좌표 버그 (Claude)
+- 아이폰 실사용에서 "강남역 근처 시간당 3천원 이하 공영주차장" → 찾지 못함. 모델 출력·규칙 출력은 정상(로컬에서 같은 모델로 확인).
+- 원인: place.py 가 역 좌표를 "역을 뗀 지명이 이름·주소에 들어간 주차장 평균"으로 계산 → 강남역=강남구 평균(대치동), 서울역=서울 전체 평균. 39곳 중 27곳 틀림(최대 8.7km).
+- 수정: 표준 좌표 우선, 없을 때만 이름에 지명 전체가 들어간 주차장 평균. data/processed·web/public/data 의 place_dictionary.json 39곳 교체. tests/test_place_dict.py 추가. docs/DECISIONS.md D14.
+- 같이 수정: "자동" 실행 방식을 CPU(WASM) 바로 사용으로 (자동이 아직 WebGPU 먼저 시도 → 아이폰 메모리 두 벌로 꺼짐).
+

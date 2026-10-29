@@ -144,22 +144,20 @@ def build_place_dictionary(
         place_dict[dong] = [round(avg_lat, 7), round(avg_lng, 7)]
 
     # 3. GAZETTEER 역/장소 통합
+    # 표준 좌표가 있으면 무조건 그 값을 쓴다.
+    # (예전 버그: "강남역" 에서 "역" 을 뗀 "강남" 이 강남구 모든 주소에 들어가 강남구 평균 좌표가 되고,
+    #  "서울역" 은 "서울특별시" 때문에 서울 전체 평균이 되어 최대 8.7km 틀렸다.)
     for cand in GAZETTEER:
-        stem = cand.removesuffix("역")
-        # 주차장 이름이나 주소에 해당 지명이 포함된 것들 수집
-        matching_lots = [
-            r
-            for r in records
-            if (cand in r.name or cand in r.address or stem in r.name or stem in r.address)
-            and r.lat > 0.0
-            and r.lng > 0.0
-        ]
+        if cand in KNOWN_STATION_COORDS:
+            place_dict[cand] = KNOWN_STATION_COORDS[cand]
+            continue
+        # 표준 좌표가 없을 때만: 주차장 "이름"에 지명 전체가 들어간 경우의 평균 (주소·접두어 매칭 금지)
+        matching_lots = [r for r in records if cand in r.name and r.lat > 0.0 and r.lng > 0.0]
         if matching_lots:
             avg_lat = sum(r.lat for r in matching_lots) / len(matching_lots)
             avg_lng = sum(r.lng for r in matching_lots) / len(matching_lots)
             place_dict[cand] = [round(avg_lat, 7), round(avg_lng, 7)]
-        elif cand in KNOWN_STATION_COORDS:
-            place_dict[cand] = KNOWN_STATION_COORDS[cand]
+            log.warning("place_estimated_from_lots", place=cand, lots=len(matching_lots))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(
