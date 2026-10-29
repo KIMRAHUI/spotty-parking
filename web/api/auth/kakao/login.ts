@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { generateOAuthState, buildOAuthStateCookie, isSessionConfigured } from '../../../server/auth'
-import { getServerEnv } from '../../../server/env'
-import { checkRateLimit, getClientIp } from '../../../server/rateLimit'
+import { generateOAuthState, buildOAuthStateCookie, isSessionConfigured } from '../../../server/auth.js'
+import { getServerEnv } from '../../../server/env.js'
+import { checkRateLimit, getClientIp } from '../../../server/rateLimit.js'
 
 export default async function handler(
   req: IncomingMessage,

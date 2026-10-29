@@ -165,6 +165,11 @@
 - [ ] 아이폰 확인 (위 "아직 확인이 필요한 것")
 
 ## 마지막에 한 번에 할 일 (계정·키 정리)
+
+- [ ] (10/29 대화창 노출) GEMINI_API_KEY 삭제, HF_TOKEN 삭제, SESSION_SECRET 새로 생성(.env·Vercel), KAKAO_REST_KEY·KAKAO_LOGIN_REST_KEY·SEOUL_API_KEY 재발급 → 루트 .env 와 Vercel 환경변수 교체 후 재배포
+- [ ] 카카오 voice 앱 Client Secret 재발급 확인 (스크린샷에 일부 노출) → Vercel KAKAO_LOGIN_CLIENT_SECRET 교체
+- [ ] 카카오 car 앱 플랫폼 Web 에 Vercel 주소만 남기고 터널 주소 삭제, voice 앱 Redirect URI 는 Vercel 주소(+ localhost 테스트용)만
+- [ ] GitHub 저장소 Public 전환 전 비밀값 검색 한 번 더
 프로젝트를 마무리할 때 아래를 한꺼번에 처리한다. (Claude 에게 "마무리 체크리스트 줘" 라고 하면 이 목록을 다시 정리해 준다)
 - [ ] 카카오 키는 지도·주소검색 = car 앱, 로그인 = 새 앱으로 분리해 둔 상태 확인
 - [ ] 카카오 REST 키 재발급 (대화창에 한 번 노출됨) → 루트 `.env` 의 `KAKAO_REST_KEY` 교체

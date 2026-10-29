@@ -4,7 +4,7 @@
  * RLS가 걸린 parking.favorites 테이블에 service_role 권한으로 안전하게 접근한다.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { getServerEnv } from './env'
+import { getServerEnv } from './env.js'
 
 export interface ServerFavoriteRow {
   id: string

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { getSessionFromCookie } from '../server/auth'
+import { getSessionFromCookie } from '../server/auth.js'
 
 export default async function handler(
   req: IncomingMessage,

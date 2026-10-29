@@ -2,7 +2,7 @@
  * 서울시 시영주차장 실시간 잔여석 조회 모듈 (60초 인메모리 캐시).
  * API: http://openapi.seoul.go.kr:8088/{KEY}/json/GetParkingInfo/1/1000/
  */
-import { getServerEnv } from './env'
+import { getServerEnv } from './env.js'
 
 export interface RealtimeInfo {
   total: number

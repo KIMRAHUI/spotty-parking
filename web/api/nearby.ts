@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { fetchNearbyKakaoParking } from '../server/nearby'
-import { checkRateLimit, getClientIp } from '../server/rateLimit'
+import { fetchNearbyKakaoParking } from '../server/nearby.js'
+import { checkRateLimit, getClientIp } from '../server/rateLimit.js'
 
 export default async function handler(
   req: IncomingMessage,

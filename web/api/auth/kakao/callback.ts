@@ -4,9 +4,9 @@ import {
   buildClearOAuthStateCookie,
   signSessionToken,
   buildSessionCookie,
-} from '../../../server/auth'
-import { getServerEnv } from '../../../server/env'
-import { checkRateLimit, getClientIp } from '../../../server/rateLimit'
+} from '../../../server/auth.js'
+import { getServerEnv } from '../../../server/env.js'
+import { checkRateLimit, getClientIp } from '../../../server/rateLimit.js'
 
 interface KakaoTokenResponse {
   access_token?: string

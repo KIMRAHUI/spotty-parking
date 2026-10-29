@@ -3,7 +3,7 @@
  * 브라우저에 카카오 토큰을 노출하지 않고, 우리 서버의 HMAC-SHA256 세션 쿠키만 발급한다.
  */
 import crypto from 'node:crypto'
-import { getServerEnv } from './env'
+import { getServerEnv } from './env.js'
 
 export interface SessionPayload {
   kakaoUserId: string

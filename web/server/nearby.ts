@@ -5,8 +5,8 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { getServerEnv } from './env'
-import type { ParkingLot } from '../src/lib/types'
+import { getServerEnv } from './env.js'
+import type { ParkingLot } from '../src/lib/types.js'
 
 interface StaticLotCoord {
   lat: number

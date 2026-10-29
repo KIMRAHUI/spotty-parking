@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { fetchRealtimeParking } from '../server/realtime'
-import { checkRateLimit, getClientIp } from '../server/rateLimit'
+import { fetchRealtimeParking } from '../server/realtime.js'
+import { checkRateLimit, getClientIp } from '../server/rateLimit.js'
 
 export default async function handler(
   req: IncomingMessage,

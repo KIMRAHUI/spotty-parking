@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { getSessionFromCookie } from '../server/auth'
+import { getSessionFromCookie } from '../server/auth.js'
 import {
   isSupabaseConfigured,
   fetchUserFavorites,
   insertUserFavorite,
   insertUserFavoritesBatch,
   deleteUserFavorite,
-} from '../server/db'
-import { checkRateLimit, getClientIp } from '../server/rateLimit'
+} from '../server/db.js'
+import { checkRateLimit, getClientIp } from '../server/rateLimit.js'
 
 function readBodyJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve) => {
