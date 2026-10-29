@@ -292,9 +292,10 @@ button, input {
   background-color: var(--primary-active);
 }
 .mic-fab--listening {
-  background-color: var(--text);
-  color: var(--bg);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
+  /* 듣는 중: 검정 대신 같은 주황 계열(눌림색) + 바깥 고리로 상태 표시 (버튼 색 통일) */
+  background-color: var(--primary-active);
+  color: #FFFFFF;
+  box-shadow: 0 0 0 6px rgba(234, 88, 12, 0.22), 0 6px 20px rgba(234, 88, 12, 0.32);
 }
 
 .home-sub-action {
@@ -781,7 +782,7 @@ button, input {
   width: 40px;
   height: 40px;
   border-radius: 8px;
-  background-color: #1F68E6;
+  background-color: var(--primary);
 }
 
 .navi-hamburger-btn--floating {
@@ -790,7 +791,7 @@ button, input {
   height: 44px;
   padding: 0 14px;
   border-radius: 9999px;
-  background-color: #1F68E6;
+  background-color: var(--primary);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25);
 }
 
@@ -813,7 +814,7 @@ button, input {
   min-height: 54px;
   border-radius: 16px;
   border: none;
-  background-color: #1F68E6;
+  background-color: var(--primary);
   color: #FFFFFF;
   font-family: inherit;
   font-size: 16px;
@@ -823,13 +824,13 @@ button, input {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  box-shadow: 0 8px 22px rgba(31, 104, 230, 0.38);
+  box-shadow: 0 8px 22px rgba(234, 88, 12, 0.32);
   transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .navi-start-drive-btn:active {
   transform: scale(0.98);
-  background-color: #1D4ED8;
+  background-color: var(--primary-active);
 }
 
 /* 삼선(☰) 또는 '주행 시작'을 눌러 패널을 접었을 때 표시되는 카카오내비 스타일 상단 주행 방향 배너 & 하단 도착 바 */

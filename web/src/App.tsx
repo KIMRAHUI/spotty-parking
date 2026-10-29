@@ -3225,13 +3225,12 @@ export default function App() {
         >
           <button
             type="button"
-            className="btn-kakao"
+            className="btn-primary"
             onClick={() => {
               setShowManualNavButton(false)
               startKakaoNavigationWithMode('auto', false)
             }}
           >
-            <span style={{ fontSize: 20 }}>🚗</span>
             <span>카카오맵으로 길안내 시작</span>
           </button>
         </aside>
