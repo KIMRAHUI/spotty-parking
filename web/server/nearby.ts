@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { getServerEnv } from './env.js'
 import type { ParkingLot } from '../src/lib/types.js'
 
@@ -18,11 +19,16 @@ let staticCoordsCache: StaticLotCoord[] | null = null
 function loadStaticLotCoords(): StaticLotCoord[] {
   if (staticCoordsCache) return staticCoordsCache
 
+  // ESM(Vercel)에는 __dirname 이 없다 → 쓰면 ReferenceError 로 카카오 주변 검색 전체가 멈춘다.
   const candidates = [
     path.resolve(process.cwd(), 'public/data/parking_lots.json'),
     path.resolve(process.cwd(), 'web/public/data/parking_lots.json'),
-    path.resolve(__dirname, '../public/data/parking_lots.json'),
   ]
+  try {
+    candidates.push(fileURLToPath(new URL('../public/data/parking_lots.json', import.meta.url)))
+  } catch {
+    // import.meta.url 을 쓸 수 없는 환경이면 건너뜀
+  }
 
   for (const p of candidates) {
     try {
@@ -63,7 +69,13 @@ export async function fetchNearbyKakaoParking(
     return []
   }
 
-  const staticCoords = loadStaticLotCoords()
+  // 중복 제거용 좌표는 없어도 된다 (화면 쪽에서도 50m 중복을 한 번 더 거른다)
+  let staticCoords: StaticLotCoord[] = []
+  try {
+    staticCoords = loadStaticLotCoords()
+  } catch (err) {
+    console.warn('[server:nearby] 정적 좌표 로드 실패, 중복 제거 없이 진행:', err)
+  }
 
   try {
     const url = new URL('https://dapi.kakao.com/v2/local/search/category.json')
