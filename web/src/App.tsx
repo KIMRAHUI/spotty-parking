@@ -327,6 +327,7 @@ export default function App() {
   const retryPromptRef = useRef<PendingRoute | null>(null)
   retryPromptRef.current = retryPrompt
   const retrySilenceTimerRef = useRef<number | null>(null)
+  const followupSilenceTimerRef = useRef<number | null>(null)
 
   const [textSheetOpen, setTextSheetOpen] = useState<boolean>(false)
   const textSheetOpenRef = useRef<boolean>(false)
@@ -436,6 +437,10 @@ export default function App() {
   // 음성/마이크 정리 함수
   const stopAllVoice = useCallback(() => {
     listenGenRef.current += 1
+    if (followupSilenceTimerRef.current !== null) {
+      window.clearTimeout(followupSilenceTimerRef.current)
+      followupSilenceTimerRef.current = null
+    }
     cancelAnimationFrame(rafLevelSyncRef.current)
     stopListenRef.current?.()
     stopListenRef.current = null
@@ -531,6 +536,13 @@ export default function App() {
     if (retrySilenceTimerRef.current !== null) {
       window.clearTimeout(retrySilenceTimerRef.current)
       retrySilenceTimerRef.current = null
+    }
+  }, [])
+
+  const clearFollowupSilenceTimer = useCallback(() => {
+    if (followupSilenceTimerRef.current !== null) {
+      window.clearTimeout(followupSilenceTimerRef.current)
+      followupSilenceTimerRef.current = null
     }
   }, [])
 
@@ -676,15 +688,33 @@ export default function App() {
         })
       }
 
+      if (ctx === 'followup' && attempt === 0) {
+        clearFollowupSilenceTimer()
+        followupSilenceTimerRef.current = window.setTimeout(() => {
+          console.log('[App] followup 8초 무응답 -> 듣기 조용히 종료 (idle)')
+          followupSilenceTimerRef.current = null
+          listenGenRef.current += 1
+          cancelAnimationFrame(rafLevelSyncRef.current)
+          stopListenRef.current?.()
+          stopListenRef.current = null
+          micLevelObjRef.current?.stop()
+          micLevelObjRef.current = null
+          setFurLevel(0)
+          setFurMode('idle')
+        }, 8000)
+      }
+
       let handledFinal = false
       stopListenRef.current = listen({
         onInterim: (t) => {
           clearRetrySilenceTimer()
+          clearFollowupSilenceTimer()
           setTranscript(t)
         },
         onFinal: (t) => {
           handledFinal = true
           clearRetrySilenceTimer()
+          clearFollowupSilenceTimer()
           setTranscript(t)
           cancelAnimationFrame(rafLevelSyncRef.current)
           micLevelObjRef.current?.stop()
@@ -761,7 +791,7 @@ export default function App() {
         },
       })
     },
-    [clearRetrySilenceTimer, ensureFirstInteraction, openSatisfactionForPending, stopAllVoice],
+    [clearFollowupSilenceTimer, clearRetrySilenceTimer, ensureFirstInteraction, openSatisfactionForPending, stopAllVoice],
   )
 
   const startRetryFlow = useCallback(
@@ -868,6 +898,12 @@ export default function App() {
       setSearchResult(res)
       setSelectedLotIndex(0)
 
+      if (res.notFoundArea) {
+        setStatusMessage('위치를 찾지 못했어요')
+        speakMessage(`${res.notFoundArea} 위치를 찾지 못했어요. 다시 말씀해 주세요.`)
+        return
+      }
+
       if (res.lots.length === 0) {
         setStatusMessage('조건에 맞는 주차장이 없어요')
         speakMessage('조건에 맞는 근처 주차장을 찾지 못했어요. 조건을 조금 넓혀서 다시 말씀해 주세요.')
@@ -875,6 +911,14 @@ export default function App() {
       }
 
       const speechParts: string[] = []
+      if (res.geocoded) {
+        // 같은 이름이 여러 도시에 있을 수 있어 어디 기준인지 먼저 말한다
+        speechParts.push(`${res.center.label} 기준으로 찾았어요. 다른 곳이면 도시 이름과 같이 말씀해 주세요.`)
+      }
+      if (res.isOutsideSeoul) {
+        speechParts.push('서울 밖이라 요금·운영시간 정보는 없어요.')
+      }
+
       if (q.place_name) {
         speechParts.push(`${q.place_name} 자체 주차 여부는 확인할 수 없어요. 대신 근처 공영주차장을 찾아봤어요.`)
       }
@@ -888,15 +932,21 @@ export default function App() {
       const feeSummary = first.feeUnknown
         ? '요금 정보는 없는 곳'
         : feePerHourText(first.feePerHour, false, first.freeBaseMinutes)
-      speechParts.push(
-        `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistance(first.distanceM)}, ${feeSummary}이에요.`,
-      )
+      if (res.isOutsideSeoul) {
+        speechParts.push(
+          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistance(first.distanceM)}이에요.`,
+        )
+      } else {
+        speechParts.push(
+          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistance(first.distanceM)}, ${feeSummary}이에요.`,
+        )
+      }
 
       const hasAnyRealtime = res.lots.some((l) => l.realtimeFresh && l.realtime !== null)
       if (hasAnyRealtime) {
-        speechParts.push('지금 기준으로 몇 대 비어 있는지 알려드릴까요?')
+        speechParts.push('빈자리 알려드릴까요, 아니면 몇 번으로 안내할까요?')
       } else {
-        speechParts.push('여기는 실시간 빈자리 정보가 없어요.')
+        speechParts.push('몇 번으로 안내할까요?')
       }
 
       const fullSpeech = speechParts.join(' ')

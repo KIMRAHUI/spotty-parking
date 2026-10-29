@@ -669,3 +669,41 @@ npx cloudflared tunnel --url http://localhost:5173   # https://○○.trycloudfl
 - 수정: 표준 좌표 우선, 없을 때만 이름에 지명 전체가 들어간 주차장 평균. data/processed·web/public/data 의 place_dictionary.json 39곳 교체. tests/test_place_dict.py 추가. docs/DECISIONS.md D14.
 - 같이 수정: "자동" 실행 방식을 CPU(WASM) 바로 사용으로 (자동이 아직 WebGPU 먼저 시도 → 아이폰 메모리 두 벌로 꺼짐).
 
+
+### 10/29 저녁: 배포 주소 실사용 버그 2건 개선 (지오코딩 + 자동 청취)
+
+1. **사전에 없는 지명을 내 위치로 바꾸지 않기 (`geocode.ts`, `parkingService.ts`, `extract.ts`)**
+   - **문제 원인**: `parkingService.search`에서 `area`가 `placeDict`/`PLACES`에 없으면 무조건 `origin`(현재 내 위치: 강남역)으로 대체하여, "대구역 근처 주차장", "동성로 근처 주차장" 발화 시 내 위치 근처 주차장이 검색되던 결함.
+   - **서버리스 지오코딩 API (`GET /api/geocode?q=지명`, `web/server/geocode.ts`, `web/api/geocode.ts`)**:
+     - 카카오 로컬 키워드 검색(`https://dapi.kakao.com/v2/local/search/keyword.json`) 기반으로 지명의 좌표(`lat`, `lng`), 주소, 서울 여부(`address.startsWith('서울')`)를 반환.
+     - 키는 서버 환경변수(`KAKAO_REST_KEY`)에서만 안전하게 읽고 클라이언트에 절대 노출하지 않음.
+     - 결과는 파일/DB에 절대 저장하지 않으며, `rateLimit`(분당 60회) 적용.
+     - ESM Vercel 규칙 준수: `.js` 상대 경로 import 사용, `__dirname`/`__filename`/`require` 일체 배제. 키 미설정 시에도 에러 없이 안전하게 `null` 반환.
+   - **검색 서비스 연동 (`web/src/lib/parkingService.ts`)**:
+     - `area`가 사전에 없으면 `/api/geocode`로 좌표를 조회하여 `center`로 설정.
+     - 지오코딩으로도 찾지 못한 경우(`center === null`): 내 위치로 바꾸지 않고 즉시 빈 결과와 `notFoundArea`를 반환 $\rightarrow$ 털공이 `"{area} 위치를 찾지 못했어요. 다시 말씀해 주세요."`로 정확히 음성 안내. `area`가 없을 때만 내 위치(`origin`) 사용.
+     - 서울 밖(`isOutsideSeoul === true`): 서울시 공공데이터가 없으므로 카카오 주변 검색(`/api/nearby`) 결과만 채우고, 음성 안내 시작 시 `"서울 밖이라 요금·운영시간 정보는 없어요."`를 먼저 발화.
+   - **규칙 추출기 개선 (`web/src/lib/extract.ts`)**:
+     - 사전에 없는 지명도 `"OO 근처/주변/부근/쪽/가는데/앞"` 패턴에서 앞의 1~10자 단어를 추출하고 조사(`에서/으로/에/은/는/이/가/을/를`)를 제거하여 `area` 후보로 지정.
+     - "여기/지금/내/우리/현재/이/그/저" 등 대명사/지시어는 제외.
+     - 테스트 케이스: "대구역 근처 주차장" $\rightarrow$ "대구역", "동성로 근처 주차장 찾아줘" $\rightarrow$ "동성로", "해운대 가는데 주차 어디" $\rightarrow$ "해운대", "근처 주차장 찾아줘" $\rightarrow$ `null`.
+
+2. **결과 화면에서 항상 다음 대답 듣기 (`App.tsx`)**
+   - **문제 원인**: 실시간 빈자리 지원 주차장이 없을 때 질문 없이 안내가 끝나 마이크가 꺼지면서 "1번으로 안내해줘" 후속 명령을 인식하지 못하던 문제.
+   - **결과 안내 질문 통일 및 자동 청취**:
+     - 실시간 지원 주차장이 있는 경우: `"빈자리 알려드릴까요, 아니면 몇 번으로 안내할까요?"`
+     - 실시간 지원 주차장이 없는 경우: `"몇 번으로 안내할까요?"`
+     - 음성 안내(TTS) 종료 250ms 후 `startVoiceListen('followup')`을 호출하여 운전자가 화면을 누르지 않아도 즉시 대답을 들을 수 있도록 개선 (`navconfirm`과 동일 방식).
+   - **8초 무응답 자동 종료 타이머 (`followupSilenceTimerRef`)**:
+     - 결과 화면 자동 청취 후 8초 동안 아무 말이 없으면 조용히 듣기를 종료하고 털공을 `idle` 모드로 전환.
+     - 사용자가 중간에 말하거나(interim/final) 마이크 버튼을 탭하면 타이머가 즉시 해제되며, 언제든 마이크 버튼으로 다시 음성 대화를 시작할 수 있음.
+
+3. **실측 및 검증 결과**
+   - `web/scripts/test_geocode.ts`: 서버 지오코딩 함수(`geocodeKeyword`) 키 미설정 안전 처리, 키워드 검색("대구역", "강남역", 없는 지명), API 핸들러 호출 테스트 전원 통과.
+   - `web/scripts/verify_geocode_browser.ts` Playwright 브라우저 E2E 검증:
+     1. `"대구역 근처 주차장"`: 서울 밖 감지, 카카오 주변 3곳 검색 성공(1번 교동공영주차장 358m), 음성 청취 활성화 확인.
+     2. `"동성로 근처 주차장"`: 주변 3곳 검색 성공(1번 부전역 공영주차장 593m) 확인.
+     3. `"없는지명역 근처 주차장"`: 내 위치로 바뀌지 않고 `"위치를 찾지 못했어요"` 상태 정상 반환 확인.
+     4. `"강남역 근처 시간당 3천원 이하 공영주차장"`: 강남역 공공데이터 3곳(언구비 공영주차장 등) 정상 반환 확인.
+   - `uv run pytest -v`: 50개 테스트 전원 통과.
+   - `npm run lint` & `npm run build`: 0 errors 통과.

@@ -80,4 +80,8 @@ export interface SearchResult {
   query: ParkingQuery
   searchedAt: string
   demo: boolean
+  isOutsideSeoul?: boolean
+  /** 지명 사전에 없어 카카오 장소 검색으로 위치를 찾았는지 (어느 도시 기준인지 말해 줘야 함) */
+  geocoded?: boolean
+  notFoundArea?: string | null
 }

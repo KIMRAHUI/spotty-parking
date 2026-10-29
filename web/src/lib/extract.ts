@@ -86,6 +86,41 @@ export function findPlace(text: string): string | null {
   return bestScore >= 0.8 ? best : null
 }
 
+const EXCLUDED_AREAS = new Set([
+  '여기',
+  '지금',
+  '내',
+  '우리',
+  '현재',
+  '이',
+  '그',
+  '저',
+  '이곳',
+  '그곳',
+  '저곳',
+  '근처',
+  '주변',
+  '부근',
+])
+
+/** 사전에 없는 지명도 "OO 근처/주변/부근/쪽/가는데/앞" 패턴에서 추출 (1~10자, 조사 제거). */
+export function extractAreaPattern(text: string): string | null {
+  // 앞에 시·도 이름이 있으면 같이 붙인다 ("대구 동성로 근처" → "대구 동성로"). 같은 이름의 지명이 여러 도시에 있을 때 구분용
+  const m = text.match(
+    /(?:^|[\s,.]|\b)(?:(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|특별자치도|도|시)?\s+)?([가-힣A-Za-z0-9]{1,10})\s*(?:근처|주변|부근|쪽|가는데|앞)/,
+  )
+  if (!m) return null
+  const region = m[1] ?? null
+  let candidate = m[2].trim()
+  candidate = candidate.replace(/(?:에서|으로)$/, '')
+  if (candidate.length > 2) {
+    candidate = candidate.replace(/(?:에|은|는|이|가|을|를)$/, '')
+  }
+  if (!candidate || candidate.length > 10) return null
+  if (EXCLUDED_AREAS.has(candidate)) return null
+  return region ? `${region} ${candidate}` : candidate
+}
+
 const KOR_NUM: [string, number][] = [
   ['오천', 5000], ['사천', 4000], ['삼천', 3000], ['이천', 2000], ['천오백', 1500],
   ['천', 1000], ['오백', 500], ['만', 10000],
@@ -120,7 +155,7 @@ export function extractQuery(text: string): ParkingQuery {
   const c = t.replace(/\s+/g, '')
   const place = t.match(PLACE_SUFFIX)?.[1] ?? null
 
-  const detectedArea = findPlace(t)
+  const detectedArea = findPlace(t) ?? extractAreaPattern(t)
   const fee = parseFeePerHour(t)
 
   let intent: ParkingQuery['intent'] = 'out_of_scope'

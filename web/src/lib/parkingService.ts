@@ -202,6 +202,28 @@ export async function fetchRealtimeMap(): Promise<
   }
 }
 
+export interface GeocodeData {
+  name: string
+  lat: number
+  lng: number
+  address: string
+  isSeoul: boolean
+}
+
+export async function fetchGeocode(query: string): Promise<GeocodeData | null> {
+  try {
+    const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`)
+    if (!res.ok) return null
+    const data = await res.json()
+    if (!data || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
+      return null
+    }
+    return data as GeocodeData
+  } catch {
+    return null
+  }
+}
+
 async function fetchNearbyLots(
   lat: number,
   lng: number,
@@ -227,46 +249,79 @@ export async function search(
     fetchRealtimeMap(),
   ])
 
-  const byArea = query.area || null
-  let center: GeoPoint & { label: string }
+  const byArea = query.area ? query.area.trim() : null
+  let center: (GeoPoint & { label: string }) | null = null
+  let isOutsideSeoul = false
+  let geocoded = false
 
   if (byArea) {
     const coords = placeDict[byArea] || PLACES[byArea]
     if (coords) {
       center = { lat: coords[0], lng: coords[1], label: byArea }
+      isOutsideSeoul = false
     } else {
-      center = { ...origin, label: nearestPlace(origin, placeDict) }
+      // 사전에 없는 지명이면 /api/geocode 로 카카오 검색 시도
+      const geo = await fetchGeocode(byArea)
+      if (geo) {
+        // 같은 이름이 여러 도시에 있을 수 있으므로 주소 앞 두 단어(시·도, 시·군·구)를 붙여 말한다
+        // 예: "동성로" → "부산 부산진구 동성로" (대구 동성로가 아니면 운전자가 바로 알아챔)
+        const region = geo.address.split(/\s+/).slice(0, 2).join(' ')
+        const label = region && !byArea.startsWith(region.split(' ')[0]) ? `${region} ${byArea}` : byArea
+        center = { lat: geo.lat, lng: geo.lng, label }
+        isOutsideSeoul = !geo.isSeoul
+        geocoded = true
+      } else {
+        // 못 찾으면 null
+        center = null
+      }
     }
   } else {
+    // area 가 없을 때만 내 위치 사용
     center = { ...origin, label: nearestPlace(origin, placeDict) }
   }
 
-  const favs = getFavorites()
-  const cell = destCell(center)
   const now = new Date()
   const nowMs = now.getTime()
+
+  // 사전에 없고 지오코딩도 실패한 경우: 내 위치로 바꾸지 않고 "찾지 못함" 반환
+  if (byArea && !center) {
+    return {
+      lots: [],
+      center: { ...origin, label: byArea },
+      query,
+      searchedAt: now.toISOString(),
+      demo: false,
+      notFoundArea: byArea,
+    }
+  }
+
+  const validCenter = center!
+  const favs = getFavorites()
+  const cell = destCell(validCenter)
   const maxRadius = query.radius_m ?? 1000
 
-  // 1. 공공데이터 정제 주차장 필터링 및 랭킹
-  let lots: RankedLot[] = staticLots.map((baseLot) => {
-    // 실시간 잔여석 덮어쓰기 (단일 코드 또는 복수 병합 클러스터 id 매칭)
-    const baseCode = baseLot.id.split('-')[0]
-    const rt = realtimeMap[baseLot.id] || realtimeMap[baseCode] || null
+  // 1. 공공데이터 정제 주차장 필터링 및 랭킹 (서울 내부일 때만 유효 매칭 발생)
+  let lots: RankedLot[] = isOutsideSeoul
+    ? []
+    : staticLots.map((baseLot) => {
+        // 실시간 잔여석 덮어쓰기 (단일 코드 또는 복수 병합 클러스터 id 매칭)
+        const baseCode = baseLot.id.split('-')[0]
+        const rt = realtimeMap[baseLot.id] || realtimeMap[baseCode] || null
 
-    const lot: ParkingLot = {
-      ...baseLot,
-      realtime: rt ?? baseLot.realtime,
-    }
+        const lot: ParkingLot = {
+          ...baseLot,
+          realtime: rt ?? baseLot.realtime,
+        }
 
-    const dist = Math.round(distanceM(center, lot))
-    return {
-      ...lot,
-      distanceM: dist,
-      favorite: favs.some((f) => f.lotId === lot.id && f.destCell === cell),
-      realtimeFresh: isFresh(lot, nowMs),
-      openNow: isOpenNow(lot, now),
-    }
-  })
+        const dist = Math.round(distanceM(validCenter, lot))
+        return {
+          ...lot,
+          distanceM: dist,
+          favorite: favs.some((f) => f.lotId === lot.id && f.destCell === cell),
+          realtimeFresh: isFresh(lot, nowMs),
+          openNow: isOpenNow(lot, now),
+        }
+      })
 
   // 필터 조건 적용
   lots = lots.filter((l) => l.distanceM <= maxRadius)
@@ -305,14 +360,15 @@ export async function search(
   })
 
   // 2. 결과가 3곳 미만일 때만 카카오 주변 주차장(/api/nearby) 폴백 채우기
+  // (서울 밖이면 공공데이터 결과가 0 이므로 카카오 주변 결과만 채워짐)
   if (lots.length < 3) {
-    const nearby = await fetchNearbyLots(center.lat, center.lng, maxRadius)
+    const nearby = await fetchNearbyLots(validCenter.lat, validCenter.lng, maxRadius)
     for (const nLot of nearby) {
       if (lots.length >= 3) break
       // 이미 결과에 포함된 곳 제외
       if (lots.some((l) => l.id === nLot.id || distanceM(l, nLot) <= 50)) continue
 
-      const dist = Math.round(distanceM(center, nLot))
+      const dist = Math.round(distanceM(validCenter, nLot))
       lots.push({
         ...nLot,
         distanceM: dist,
@@ -325,9 +381,11 @@ export async function search(
 
   return {
     lots: lots.slice(0, 3),
-    center,
+    center: validCenter,
     query,
     searchedAt: now.toISOString(),
     demo: false, // 서울시 공공데이터 기반
+    isOutsideSeoul,
+    geocoded,
   }
 }

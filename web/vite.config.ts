@@ -8,6 +8,7 @@ import kakaoCallbackHandler from './api/auth/kakao/callback'
 import logoutHandler from './api/auth/logout'
 import meHandler from './api/me'
 import favoritesHandler from './api/favorites'
+import geocodeHandler from './api/geocode'
 
 const tunnelHosts = ['.trycloudflare.com']
 
@@ -51,6 +52,11 @@ function apiMiddlewarePlugin(): Plugin {
 
     if (url.startsWith('/api/favorites')) {
       await favoritesHandler(req, res)
+      return
+    }
+
+    if (url.startsWith('/api/geocode')) {
+      await geocodeHandler(req, res)
       return
     }
 
