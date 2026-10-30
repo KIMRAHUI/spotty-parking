@@ -561,8 +561,25 @@ export default function App() {
     [clearRetrySilenceTimer, stopAllVoice],
   )
 
+  // 말하기 전에 듣기를 멈춘다. 아이폰은 마이크가 켜진 채로 말하면 소리를 버리고,
+  // 듣기가 끊기면 자동 다시 듣기가 켜져 또 막으므로 세대 번호도 올려 다시 듣기를 취소한다.
+  const stopListeningForSpeech = useCallback(() => {
+    if (!stopListenRef.current) return
+    listenGenRef.current += 1
+    if (followupSilenceTimerRef.current !== null) {
+      window.clearTimeout(followupSilenceTimerRef.current)
+      followupSilenceTimerRef.current = null
+    }
+    cancelAnimationFrame(rafLevelSyncRef.current)
+    stopListenRef.current?.()
+    stopListenRef.current = null
+    micLevelObjRef.current?.stop()
+    micLevelObjRef.current = null
+  }, [])
+
   const speakMessage = useCallback(
     (text: string, onDone?: () => void) => {
+      stopListeningForSpeech()
       stopSpeakRef.current?.()
       setSpokenText(text)
       setFurMode('speaking')
@@ -588,12 +605,13 @@ export default function App() {
         stopFn()
       }
     },
-    [settings.voiceRate],
+    [settings.voiceRate, stopListeningForSpeech],
   )
 
   // AI 모델 추론 대기 중 사용자 대기 시간을 가려주는 짧은 음성 ("찾아볼게요")
   const speakWaitPhrase = useCallback((): Promise<void> => {
     return new Promise((resolve) => {
+      stopListeningForSpeech()
       stopSpeakRef.current?.()
       setFurMode('thinking')
       setStatusMessage('찾아볼게요…')
@@ -623,7 +641,7 @@ export default function App() {
         stopFn()
       }
     })
-  }, [settings.voiceRate])
+  }, [settings.voiceRate, stopListeningForSpeech])
 
   // 음성 중단 (말하는 중 화면을 누르면 음성 중단)
   const interruptSpeaking = useCallback(() => {

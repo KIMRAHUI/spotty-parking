@@ -16,6 +16,13 @@ export interface ListenHandlers {
   onEnd: () => void
 }
 
+// 아이폰 사파리는 음성 인식이 마이크를 잡고 있는 동안(또는 놓은 직후) 말하기를 소리 없이 버린다.
+// 그래서 지금 켜져 있는 인식과 마지막으로 꺼진 시각을 기억해 두고, 말하기 전에 마이크가 풀릴 때까지 기다린다.
+let activeRec: Rec | null = null
+let lastRecEndAt = 0
+const MIC_RELEASE_GAP_MS = 350
+const MIC_RELEASE_MAX_WAIT_MS = 900
+
 /** 한 번 말하면 끝나는 턴제 인식. 반환값으로 중지할 수 있다. */
 export function listen(h: ListenHandlers): () => void {
   const Ctor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
@@ -64,15 +71,19 @@ export function listen(h: ListenHandlers): () => void {
 
   rec.onend = () => {
     console.log('[STT] recognition 종료됨 (onend)')
+    if (activeRec === rec) activeRec = null
+    lastRecEndAt = Date.now()
     h.onEnd()
   }
 
   try {
     console.log('[STT] rec.start() 호출')
+    activeRec = rec
     rec.start()
   } catch (err: unknown) {
     const errStr = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
     console.warn('[STT] rec.start() 동기 예외 발생 (iOS 사용자 터치 제스처 필요):', errStr)
+    if (activeRec === rec) activeRec = null
     h.onError('not-allowed')
   }
 
@@ -169,21 +180,64 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
       finish()
     }
   }
-  speechSynthesis.cancel()
-  const u = new SpeechSynthesisUtterance(text)
-  u.lang = 'ko-KR'
-  u.rate = opts.rate
-  const v = pickVoice()
-  if (v) u.voice = v
-  u.onboundary = () => opts.onPulse()
-  u.onend = finish
-  u.onerror = finish
-  console.log('[TTS] 말하기 시작 (speechSynthesis.speak):', text.slice(0, 30))
-  speechSynthesis.speak(u)
-  // 일부 기기는 onend 가 오지 않는다 → 안전장치
-  const guard = setTimeout(finish, 2500 + text.length * 120)
+  let stopped = false
+  let guard: ReturnType<typeof setTimeout> | null = null
+  let waitTimer: ReturnType<typeof setTimeout> | null = null
+
+  // 이전 말하기가 남아 있을 때만 끊는다 (아이폰은 cancel 직후 바로 speak 하면 새 문장을 버리기도 한다)
+  const hadPending = speechSynthesis.speaking || speechSynthesis.pending
+  if (hadPending) speechSynthesis.cancel()
+
+  const doSpeak = () => {
+    if (stopped) return
+    const u = new SpeechSynthesisUtterance(text)
+    u.lang = 'ko-KR'
+    u.rate = opts.rate
+    const v = pickVoice()
+    if (v) u.voice = v
+    u.onboundary = () => opts.onPulse()
+    u.onend = finish
+    u.onerror = (e) => {
+      console.warn('[TTS] 말하기 오류:', (e as SpeechSynthesisErrorEvent).error)
+      finish()
+    }
+    console.log('[TTS] 말하기 시작 (speechSynthesis.speak):', text.slice(0, 30))
+    speechSynthesis.speak(u)
+    // 일부 기기는 onend 가 오지 않는다 → 안전장치
+    guard = setTimeout(finish, 2500 + text.length * 120)
+  }
+
+  // 마이크가 풀릴 때까지 기다린 뒤 말한다
+  const startedWaitAt = Date.now()
+  const waitForMic = () => {
+    if (stopped) return
+    if (activeRec) {
+      try {
+        activeRec.abort()
+      } catch {
+        /* 이미 끝남 */
+      }
+    }
+    const waited = Date.now() - startedWaitAt
+    const sinceEnd = Date.now() - lastRecEndAt
+    const micBusy = activeRec !== null || sinceEnd < MIC_RELEASE_GAP_MS
+    if (micBusy && waited < MIC_RELEASE_MAX_WAIT_MS) {
+      waitTimer = setTimeout(waitForMic, 60)
+      return
+    }
+    if (waited > 0) console.log(`[TTS] 마이크 해제 대기 ${waited}ms 후 말하기`)
+    doSpeak()
+  }
+  if (activeRec !== null || Date.now() - lastRecEndAt < MIC_RELEASE_GAP_MS || hadPending) {
+    waitTimer = setTimeout(waitForMic, hadPending ? 80 : 0)
+  } else {
+    doSpeak()
+  }
+
   return () => {
-    clearTimeout(guard)
+    stopped = true
+    if (waitTimer) clearTimeout(waitTimer)
+    if (guard) clearTimeout(guard)
     speechSynthesis.cancel()
     finish()
   }
