@@ -711,7 +711,11 @@ export default function App() {
       setFurMode('listening')
 
       // MicLevel 시작 (audio-capture 충돌 이력이 없을 때만)
-      if (!disableMicLevelRef.current && ctx !== 'navigating') {
+      // 앱이 스스로 켠 듣기(자동 듣기)에서는 열지 않는다: 아이폰은 사용자가 누르지 않은 상태에서
+      // 마이크를 두 곳(음성 인식 + 소리 크기)이 동시에 열면 음성 인식이 빈 소리만 받을 수 있다.
+      const autoStarted = Boolean(opts?.silentPermissionError)
+      vlog(autoStarted ? '자동 듣기 (털공 마이크 끔)' : '눌러서 듣기')
+      if (!disableMicLevelRef.current && ctx !== 'navigating' && !autoStarted) {
         const mic = new MicLevel()
         micLevelObjRef.current = mic
         mic.start().then((ok) => {
@@ -728,8 +732,8 @@ export default function App() {
       if (ctx === 'followup' && attempt === 0) {
         clearFollowupSilenceTimer()
         followupSilenceTimerRef.current = window.setTimeout(() => {
-          console.log('[App] followup 8초 무응답 -> 듣기 조용히 종료 (idle)')
-          vlog('8초 무응답 종료')
+          console.log('[App] followup 무응답 -> 듣기 조용히 종료 (idle)')
+          vlog('15초 무응답 종료')
           followupSilenceTimerRef.current = null
           listenGenRef.current += 1
           cancelAnimationFrame(rafLevelSyncRef.current)
@@ -739,11 +743,15 @@ export default function App() {
           micLevelObjRef.current = null
           setFurLevel(0)
           setFurMode('idle')
-        }, 8000)
+        }, 15000)
       }
 
       let handledFinal = false
       stopListenRef.current = listen({
+        // 말소리가 들리기 시작하면 무응답 종료 타이머를 끈다 (아이폰은 말이 끝나야 결과가 온다)
+        onSpeechStart: () => {
+          clearFollowupSilenceTimer()
+        },
         onInterim: (t) => {
           clearRetrySilenceTimer()
           clearFollowupSilenceTimer()

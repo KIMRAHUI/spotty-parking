@@ -10,6 +10,8 @@ export function sttSupported(): boolean {
 }
 
 export interface ListenHandlers {
+  /** 소리가 들어오기 시작함 (아이폰은 말하는 도중 중간 결과를 거의 안 보내므로 이것으로 '말하는 중'을 안다) */
+  onSpeechStart?: () => void
   onInterim: (text: string) => void
   onFinal: (text: string) => void
   onError: (code: string) => void
@@ -59,8 +61,15 @@ export function listen(h: ListenHandlers): () => void {
     console.log('[STT] 오디오 입력 감지 시작 (onaudiostart)')
   }
 
+  rec.onsoundstart = () => {
+    vlog('소리 감지')
+    h.onSpeechStart?.()
+  }
+
   rec.onspeechstart = () => {
     console.log('[STT] 음성 발화 감지됨 (onspeechstart)')
+    vlog('말소리 감지')
+    h.onSpeechStart?.()
   }
 
   rec.onresult = (e: any) => {
