@@ -302,7 +302,7 @@ export async function processMyParkingRequest(
       first.realtimeFresh && first.realtime && first.realtime.available != null
         ? `, 빈자리 ${first.realtime.available}면 있어요`
         : ''
-    const spokenText = `${detectedPlace} 근처에 저장한 주차장이 ${nearLots.length}곳 있어요. 가장 가까운 곳은 1번 ${first.name}, ${distKm}km예요${rtStr}. 몇 번으로 안내할까요?`
+    const spokenText = `${detectedPlace} 근처에 저장한 주차장이 ${nearLots.length}곳 있어요. 가장 가까운 곳은 1번 ${first.name}, ${distKm}킬로미터예요${rtStr}. 몇 번으로 안내할까요?`
 
     const searchResult: SearchResult = {
       query: createDefaultParkingQuery({ intent: 'search_parking', area: detectedPlace }),
@@ -334,7 +334,7 @@ export async function processMyParkingRequest(
     first.realtimeFresh && first.realtime && first.realtime.available != null
       ? `, 빈자리 ${first.realtime.available}면 있어요`
       : ''
-  const spokenText = `저장한 주차장이 ${favorites.length}곳 있어요. 가장 가까운 곳은 1번 ${first.name}, ${distKm}km예요${rtStr}. 몇 번으로 안내할까요?`
+  const spokenText = `저장한 주차장이 ${favorites.length}곳 있어요. 가장 가까운 곳은 1번 ${first.name}, ${distKm}킬로미터예요${rtStr}. 몇 번으로 안내할까요?`
 
   const centerPoint: GeoPoint & { label: string } = {
     ...userOrigin,

@@ -19,9 +19,21 @@ export interface ListenHandlers {
 // 아이폰 사파리는 음성 인식이 마이크를 잡고 있는 동안(또는 놓은 직후) 말하기를 소리 없이 버린다.
 // 그래서 지금 켜져 있는 인식과 마지막으로 꺼진 시각을 기억해 두고, 말하기 전에 마이크가 풀릴 때까지 기다린다.
 let activeRec: Rec | null = null
+
+// 개발자 모드(?dev=1) 화면에 보여 줄 최근 음성 이벤트 기록 (아이폰은 콘솔을 보기 어렵다)
+const voiceLogLines: string[] = []
+export function vlog(msg: string): void {
+  const d = new Date()
+  const t = `${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(Math.floor(d.getMilliseconds() / 100))}`
+  voiceLogLines.push(`${t} ${msg}`)
+  if (voiceLogLines.length > 12) voiceLogLines.shift()
+}
+export function getVoiceLog(): string[] {
+  return voiceLogLines.slice()
+}
 let lastRecEndAt = 0
 const MIC_RELEASE_GAP_MS = 350
-const MIC_RELEASE_MAX_WAIT_MS = 900
+const MIC_RELEASE_MAX_WAIT_MS = 1500
 
 /** 한 번 말하면 끝나는 턴제 인식. 반환값으로 중지할 수 있다. */
 export function listen(h: ListenHandlers): () => void {
@@ -40,6 +52,7 @@ export function listen(h: ListenHandlers): () => void {
 
   rec.onstart = () => {
     console.log('[STT] recognition 시작됨 (onstart)')
+    vlog('듣기 켜짐')
   }
 
   rec.onaudiostart = () => {
@@ -57,6 +70,7 @@ export function listen(h: ListenHandlers): () => void {
       if (r.isFinal && !finalSent) {
         finalSent = true
         console.log('[STT] onFinal 수신:', r[0].transcript)
+        vlog(`인식: ${r[0].transcript}`)
         h.onFinal(normalizeTranscript(r[0].transcript.trim()))
       } else interim += r[0].transcript
     }
@@ -66,11 +80,13 @@ export function listen(h: ListenHandlers): () => void {
   rec.onerror = (e: any) => {
     const code = e.error ?? 'unknown'
     console.warn('[STT] recognition 오류 발생 (onerror):', code, e)
+    vlog(`듣기 오류: ${code}`)
     h.onError(code)
   }
 
   rec.onend = () => {
     console.log('[STT] recognition 종료됨 (onend)')
+    vlog('듣기 꺼짐')
     if (activeRec === rec) activeRec = null
     lastRecEndAt = Date.now()
     h.onEnd()
@@ -84,12 +100,14 @@ export function listen(h: ListenHandlers): () => void {
     const errStr = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
     console.warn('[STT] rec.start() 동기 예외 발생 (iOS 사용자 터치 제스처 필요):', errStr)
     if (activeRec === rec) activeRec = null
+    vlog(`듣기 시작 실패: ${errStr}`)
     h.onError('not-allowed')
   }
 
+  // 멈출 때는 abort: stop 은 남은 소리를 마저 처리하느라 마이크를 늦게 놓아 바로 이어지는 음성 안내를 막는다
   return () => {
     try {
-      rec.stop()
+      rec.abort()
     } catch {
       /* already stopped */
     }
@@ -196,12 +214,17 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
     const v = pickVoice()
     if (v) u.voice = v
     u.onboundary = () => opts.onPulse()
-    u.onend = finish
+    u.onend = () => {
+      vlog('말하기 끝')
+      finish()
+    }
     u.onerror = (e) => {
       console.warn('[TTS] 말하기 오류:', (e as SpeechSynthesisErrorEvent).error)
+      vlog(`말하기 오류: ${(e as SpeechSynthesisErrorEvent).error}`)
       finish()
     }
     console.log('[TTS] 말하기 시작 (speechSynthesis.speak):', text.slice(0, 30))
+    vlog(`말하기: ${text.slice(0, 14)}`)
     speechSynthesis.speak(u)
     // 일부 기기는 onend 가 오지 않는다 → 안전장치.
     // 단, 아이폰 한국어 음성은 글자당 0.2초 가까이 걸려 시간만 보고 끝내면 말하는 도중에 마이크가 켜져 말이 끊긴다.
@@ -216,6 +239,7 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
         return
       }
       console.log('[TTS] onend 없이 안전장치로 종료')
+      vlog('말하기 안전장치 종료')
       finish()
     }
     guard = setTimeout(checkDone, 1500 + (text.length * 200) / opts.rate)
@@ -239,7 +263,10 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
       waitTimer = setTimeout(waitForMic, 60)
       return
     }
-    if (waited > 0) console.log(`[TTS] 마이크 해제 대기 ${waited}ms 후 말하기`)
+    if (waited > 0) {
+      console.log(`[TTS] 마이크 해제 대기 ${waited}ms 후 말하기`)
+      vlog(`마이크 해제 대기 ${waited}ms${activeRec ? ' (아직 켜짐)' : ''}`)
+    }
     doSpeak()
   }
   if (activeRec !== null || Date.now() - lastRecEndAt < MIC_RELEASE_GAP_MS || hadPending) {

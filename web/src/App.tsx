@@ -82,7 +82,7 @@ import {
   type SearchResult,
   createDefaultParkingQuery,
 } from './lib/types'
-import { listen, MicLevel, speak, sttSupported, unlockSpeech } from './lib/voice'
+import { getVoiceLog, listen, MicLevel, speak, sttSupported, unlockSpeech, vlog } from './lib/voice'
 import { keepScreenOn } from './lib/wakeLock'
 
 export type ScreenId =
@@ -164,6 +164,11 @@ function hasFeedbackToday(lotId: string): boolean {
 
 function formatDistance(m: number): string {
   return m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`
+}
+
+/** 음성용 거리. 아이폰은 "350m"를 "엠"으로 읽어서 단위를 한글로 쓴다. */
+function formatDistanceSpoken(m: number): string {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)}킬로미터` : `${m}미터`
 }
 
 function formatFee(fee: number, feeUnknown = false, freeBaseMinutes = 0): string {
@@ -350,6 +355,13 @@ export default function App() {
   const [pendingAreaSearch, setPendingAreaSearch] = useState<string | null>(null)
   // 테스트용: 폰에서 최신 빌드인지, 음성이 어느 단계에서 끊기는지 화면 맨 아래에 작게 표시 (테스트 후 제거)
   const [debugLine, setDebugLine] = useState('')
+  const [voiceLogView, setVoiceLogView] = useState<string[]>([])
+  // 개발자 모드에서만 음성 이벤트 기록을 0.5초마다 화면에 반영
+  useEffect(() => {
+    if (!devMode) return
+    const timer = window.setInterval(() => setVoiceLogView(getVoiceLog()), 500)
+    return () => window.clearInterval(timer)
+  }, [devMode])
   const [isMapNavigating, setIsMapNavigating] = useState<boolean>(false)
   const [naviPanelOpen, setNaviPanelOpen] = useState<boolean>(true)
   const [kakaoNaviIframeUrl, setKakaoNaviIframeUrl] = useState<string | null>(null)
@@ -659,6 +671,7 @@ export default function App() {
   const startVoiceListen = useCallback(
     async (ctx: ListenContext, opts?: { silentPermissionError?: boolean; attempt?: number }) => {
       console.log(`[App] startVoiceListen 호출 ctx=${ctx}`, opts)
+      vlog(`듣기 요청 ${ctx}${opts?.attempt ? ` 재시도${opts.attempt}` : ''}`)
       ensureFirstInteraction()
       stopAllVoice()
       const gen = listenGenRef.current
@@ -716,6 +729,7 @@ export default function App() {
         clearFollowupSilenceTimer()
         followupSilenceTimerRef.current = window.setTimeout(() => {
           console.log('[App] followup 8초 무응답 -> 듣기 조용히 종료 (idle)')
+          vlog('8초 무응답 종료')
           followupSilenceTimerRef.current = null
           listenGenRef.current += 1
           cancelAnimationFrame(rafLevelSyncRef.current)
@@ -958,11 +972,11 @@ export default function App() {
         : feePerHourText(first.feePerHour, false, first.freeBaseMinutes)
       if (res.isOutsideSeoul || first.feeUnknown) {
         speechParts.push(
-          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistance(first.distanceM)}이에요.`,
+          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistanceSpoken(first.distanceM)}예요.`,
         )
       } else {
         speechParts.push(
-          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistance(first.distanceM)}, ${feeSummary}이에요.`,
+          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistanceSpoken(first.distanceM)}, ${feeSummary}이에요.`,
         )
       }
 
@@ -1065,6 +1079,7 @@ export default function App() {
 
       // "길안내 시작해 드릴까요?"에 대한 응답
       if (ctx === 'navconfirm') {
+        vlog(`길안내 확인 대답: ${text}`)
         if (/아니|아냐|괜찮|취소|말고|안\s*해/.test(text)) {
           setFurMode('idle')
           return
@@ -1123,6 +1138,7 @@ export default function App() {
       const follow = hasLots ? parseFollowUp(text) : null
 
       setDebugLine(`인식: "${text}" | ${ctx} | ${currentScreen} | 후보 ${activeSearchResult?.lots.length ?? 0}곳 | ${follow?.kind ?? '해석없음'}`)
+      vlog(`해석 ${ctx}/${currentScreen}/${follow?.kind ?? '없음'}`)
       console.log('[App] 후속 대답 확인:', {
         text,
         ctx,
@@ -1711,6 +1727,7 @@ export default function App() {
         window.setTimeout(() => {
           if (document.visibilityState === 'visible') {
             console.log('[App] 사파리 외부 앱 열기 차단 감지: 수동 길안내 버튼 노출')
+            vlog('카카오맵 열기 차단됨 → 버튼')
             setShowManualNavButton(true)
             speakMessage('화면의 길안내 버튼을 눌러 주세요.')
           }
@@ -3411,6 +3428,13 @@ export default function App() {
           style={{ position: 'fixed', left: 4, right: 4, bottom: 2, zIndex: 99999, fontSize: 10, lineHeight: 1.25, color: '#888', pointerEvents: 'none', textAlign: 'center', wordBreak: 'keep-all' }}
         >
           빌드 {__BUILD_TIME__.slice(5, 16).replace('T', ' ')}Z · {debugLine}
+        </div>
+      )}
+      {devMode && voiceLogView.length > 0 && (
+        <div
+          style={{ position: 'fixed', left: 4, top: 4, zIndex: 99999, maxWidth: '70vw', fontSize: 10, lineHeight: 1.3, color: '#fff', background: 'rgba(0,0,0,0.6)', padding: '4px 6px', borderRadius: 6, pointerEvents: 'none', whiteSpace: 'pre-wrap' }}
+        >
+          {voiceLogView.join('\n')}
         </div>
       )}
       {toastMsg && (

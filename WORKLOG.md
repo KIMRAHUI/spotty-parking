@@ -772,3 +772,8 @@ npx cloudflared tunnel --url http://localhost:5173   # https://○○.trycloudfl
 - 결과: 규칙 65.0% / 모델+후처리 57.5% (기존 131문항은 61.8 / 67.2 그대로 재현). McNemar p=0.63 → 차이 없음. 둘 중 하나라도 맞음 82.5%.
 - 결론: 모델 우위는 재현 안 됨. 규칙은 형식 조건(요금·거리), 모델은 후속·범위 밖·받아쓰기 오류에 강함 → 결합 구조가 다음 과제.
 - 파일: `eval/testset_holdout.jsonl`, `eval/results/holdout_*.json`, 모델 원본 출력 `eval/results/holdout_onnx_fp16_raw.jsonl`, `testset_onnx_fp16_raw.jsonl`, `scripts/prune/decode_holdout.py`, `reports/holdout_eval.md`, DECISIONS D15.
+
+### 아이폰 재테스트 2 → 진단 기록 추가 (Claude)
+- 결과: 끊김·지역명·카카오 표시는 해결. "1번으로 안내해줘" → "길안내 시작해줘" 구간에서 여전히 마이크 흐름이 끊김. 거리 "m"을 제대로 못 읽음.
+- 수정: 듣기 멈춤을 stop → abort(마이크 즉시 해제), 마이크 해제 대기 최대 0.9 → 1.5초, 음성용 거리는 "미터/킬로미터"(내 주차장 안내 포함).
+- 진단: 개발자 모드(`?dev=1`) 화면 왼쪽 위에 최근 음성 이벤트 12줄 표시 (듣기 요청·켜짐·꺼짐·인식·해석·말하기·대기·오류·카카오맵 차단). 다음 테스트에서 캡처로 끊기는 지점 확인.
