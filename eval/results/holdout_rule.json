@@ -1,0 +1,194 @@
+{
+  "extractor": "rule",
+  "n": 40,
+  "json_valid_rate": 1.0,
+  "exact_match": 0.65,
+  "field_acc": 0.971,
+  "area_acc": 0.925,
+  "by_tag": {
+    "basic": "5/5",
+    "fee": "6/6",
+    "follow_up": "0/4",
+    "implicit": "3/4",
+    "negation": "2/4",
+    "out_of_scope": "2/3",
+    "parking_rule": "2/3",
+    "place_name": "1/4",
+    "radius": "4/4",
+    "stt_noise": "2/4"
+  },
+  "by_tag_rate": {
+    "basic": 1.0,
+    "fee": 1.0,
+    "follow_up": 0.0,
+    "implicit": 0.75,
+    "negation": 0.5,
+    "out_of_scope": 0.667,
+    "parking_rule": 0.667,
+    "place_name": 0.25,
+    "radius": 1.0,
+    "stt_noise": 0.5
+  },
+  "latency_avg_s": 0.0,
+  "latency_max_s": 0.0,
+  "failures": [
+    {
+      "id": "h015",
+      "query": "롯데월드 가는데 차 어디 두지",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ],
+        "area": [
+          "롯데월드",
+          null
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h020",
+      "query": "사설은 싫고 구청에서 하는 주차장으로",
+      "wrong(gold, pred)": {
+        "operator_type": [
+          "공영",
+          "민영"
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h022",
+      "query": "공영 말고 민영주차장 삼성역",
+      "wrong(gold, pred)": {
+        "operator_type": [
+          "민영",
+          "공영"
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h024",
+      "query": "홈플러스 근처 공영주차장 알려줘",
+      "wrong(gold, pred)": {
+        "place_name": [
+          "홈플러스",
+          null
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h025",
+      "query": "교보문고 광화문점 주차 되나",
+      "wrong(gold, pred)": {
+        "place_name": [
+          "교보문고",
+          null
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h026",
+      "query": "할매순대국 가려는데 주변에 주차할 곳",
+      "wrong(gold, pred)": {
+        "place_name": [
+          "할매순대국",
+          null
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h027",
+      "query": "두 번째로 길 안내해 줘",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h028",
+      "query": "3번 주차장 지금 빈자리 있어?",
+      "wrong(gold, pred)": {
+        "open_now": [
+          false,
+          true
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h029",
+      "query": "거기 만차래 다른 곳 찾아줘",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h030",
+      "query": "첫 번째 거 요금 얼마였지",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h033",
+      "query": "공영주차장 정기권 신청은 어떻게 해",
+      "wrong(gold, pred)": {
+        "intent": [
+          "parking_rule",
+          "search_parking"
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h036",
+      "query": "오늘 퇴근길 막히나",
+      "wrong(gold, pred)": {
+        "intent": [
+          "out_of_scope",
+          "search_parking"
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h037",
+      "query": "양재 녁 근처 주차장",
+      "wrong(gold, pred)": {
+        "area": [
+          "양재역",
+          null
+        ]
+      },
+      "raw_output": null
+    },
+    {
+      "id": "h040",
+      "query": "당산녁 24 시간 주차장",
+      "wrong(gold, pred)": {
+        "area": [
+          "당산역",
+          null
+        ]
+      },
+      "raw_output": null
+    }
+  ]
+}

@@ -1,0 +1,243 @@
+{
+  "extractor": "model+post",
+  "n": 40,
+  "json_valid_rate": 0.975,
+  "exact_match": 0.575,
+  "field_acc": 0.958,
+  "area_acc": 0.9,
+  "by_tag": {
+    "basic": "4/5",
+    "fee": "5/6",
+    "follow_up": "3/4",
+    "implicit": "1/4",
+    "negation": "1/4",
+    "out_of_scope": "3/3",
+    "parking_rule": "2/3",
+    "place_name": "0/4",
+    "radius": "2/4",
+    "stt_noise": "3/4"
+  },
+  "by_tag_rate": {
+    "basic": 0.8,
+    "fee": 0.833,
+    "follow_up": 0.75,
+    "implicit": 0.25,
+    "negation": 0.25,
+    "out_of_scope": 1.0,
+    "parking_rule": 0.667,
+    "place_name": 0.0,
+    "radius": 0.5,
+    "stt_noise": 0.75
+  },
+  "latency_avg_s": 0.0,
+  "latency_max_s": 0.0,
+  "failures": [
+    {
+      "id": "h004",
+      "query": "가까운 데 지금 열려있는 공영주차장",
+      "wrong(gold, pred)": {
+        "open_now": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"near_me\":true,\"operator_type\":\"공영\"}"
+    },
+    {
+      "id": "h009",
+      "query": "무료로 세울 수 있는 데 석촌역 근처",
+      "wrong(gold, pred)": {
+        "area": [
+          "석촌역",
+          "세피엔싱역"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"세피엔싱역\",\"near_me\":true,\"free_only\":true}"
+    },
+    {
+      "id": "h012",
+      "query": "여기서 1키로 이내 무료 주차장",
+      "wrong(gold, pred)": {
+        "near_me": [
+          true,
+          false
+        ],
+        "free_only": [
+          true,
+          false
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"radius_m\":1000}"
+    },
+    {
+      "id": "h013",
+      "query": "상수역 반경 300m 공영주차장",
+      "wrong(gold, pred)": {
+        "operator_type": [
+          "공영",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"상수역\",\"radius_m\":300}"
+    },
+    {
+      "id": "h016",
+      "query": "동대문역 왔는데 차 댈 곳이 없네",
+      "wrong(gold, pred)": {
+        "near_me": [
+          false,
+          true
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"동대문역\",\"near_me\":true}"
+    },
+    {
+      "id": "h017",
+      "query": "오늘 밤새 차 두고 갈 곳 망원역 근처",
+      "wrong(gold, pred)": {
+        "area": [
+          "망원역",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"near_me\":true,\"open_24h\":true}"
+    },
+    {
+      "id": "h018",
+      "query": "이대역 앞에서 잠깐 차 세울 데 없을까",
+      "wrong(gold, pred)": {
+        "near_me": [
+          false,
+          true
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"이대역\",\"near_me\":true}"
+    },
+    {
+      "id": "h020",
+      "query": "사설은 싫고 구청에서 하는 주차장으로",
+      "wrong(gold, pred)": {
+        "intent": [
+          "search_parking",
+          "out_of_scope"
+        ],
+        "operator_type": [
+          "공영",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"out_of_scope\"}"
+    },
+    {
+      "id": "h021",
+      "query": "유료 말고 무료 주차장 성수역 주변",
+      "wrong(gold, pred)": {
+        "area": [
+          "성수역",
+          "유료"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"유료\",\"near_me\":true,\"free_only\":true}"
+    },
+    {
+      "id": "h022",
+      "query": "공영 말고 민영주차장 삼성역",
+      "wrong(gold, pred)": {
+        "area": [
+          "삼성역",
+          null
+        ],
+        "place_name": [
+          null,
+          "공영"
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"place_name\":\"공영\",\"operator_type\":\"민영\"}"
+    },
+    {
+      "id": "h023",
+      "query": "고려대병원 주차장 자리 있어?",
+      "wrong(gold, pred)": {
+        "open_24h": [
+          false,
+          true
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"place_name\":\"고려대병원\",\"open_24h\":true}"
+    },
+    {
+      "id": "h024",
+      "query": "홈플러스 근처 공영주차장 알려줘",
+      "wrong(gold, pred)": {
+        "operator_type": [
+          "공영",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"place_name\":\"홈플러스\",\"near_me\":true}"
+    },
+    {
+      "id": "h025",
+      "query": "교보문고 광화문점 주차 되나",
+      "wrong(gold, pred)": {
+        "near_me": [
+          false,
+          true
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"place_name\":\"교보문고\",\"near_me\":true}"
+    },
+    {
+      "id": "h026",
+      "query": "할매순대국 가려는데 주변에 주차할 곳",
+      "wrong(gold, pred)": {
+        "place_name": [
+          "할매순대국",
+          null
+        ],
+        "exclude_current": [
+          false,
+          true
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"near_me\":true,\"exclude_current\":true}"
+    },
+    {
+      "id": "h030",
+      "query": "첫 번째 거 요금 얼마였지",
+      "wrong(gold, pred)": {
+        "target_ref": [
+          "첫 번째",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"first_time_view\":true}"
+    },
+    {
+      "id": "h033",
+      "query": "공영주차장 정기권 신청은 어떻게 해",
+      "wrong(gold, pred)": {
+        "intent": [
+          "parking_rule",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"apply_parking_rule\"}"
+    },
+    {
+      "id": "h039",
+      "query": "왕심니역 주변 공용 주차장",
+      "wrong(gold, pred)": {
+        "free_only": [
+          false,
+          true
+        ],
+        "operator_type": [
+          "공영",
+          null
+        ]
+      },
+      "raw_output": "{\"intent\":\"search_parking\",\"area\":\"왕심니역\",\"near_me\":true,\"free_only\":true}"
+    }
+  ]
+}

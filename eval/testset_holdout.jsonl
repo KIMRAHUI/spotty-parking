@@ -1,0 +1,40 @@
+{"id": "h001", "query": "삼성역 근처 주차장 어디 있어", "tags": ["basic"], "gold": {"intent": "search_parking", "area": "삼성역", "near_me": true}}
+{"id": "h002", "query": "양재역에 공영주차장 있나요", "tags": ["basic"], "gold": {"intent": "search_parking", "area": "양재역", "operator_type": "공영"}}
+{"id": "h003", "query": "당산역 24시간 하는 주차장 알려줘", "tags": ["basic"], "gold": {"intent": "search_parking", "area": "당산역", "open_24h": true}}
+{"id": "h004", "query": "가까운 데 지금 열려있는 공영주차장", "tags": ["basic"], "gold": {"intent": "search_parking", "near_me": true, "open_now": true, "operator_type": "공영"}}
+{"id": "h005", "query": "이태원역 주변 주차장 좀 찾아줘", "tags": ["basic"], "gold": {"intent": "search_parking", "area": "이태원역", "near_me": true}}
+{"id": "h006", "query": "왕십리역 근처 시간당 이천원 이하", "tags": ["fee"], "gold": {"intent": "search_parking", "area": "왕십리역", "near_me": true, "max_fee_per_hour": 2000}}
+{"id": "h007", "query": "20분에 1000원 넘지 않는 주차장", "tags": ["fee"], "gold": {"intent": "search_parking", "max_fee_per_hour": 3000}}
+{"id": "h008", "query": "한 시간 오천원 안쪽으로 압구정역 주차", "tags": ["fee"], "gold": {"intent": "search_parking", "area": "압구정역", "max_fee_per_hour": 5000}}
+{"id": "h009", "query": "무료로 세울 수 있는 데 석촌역 근처", "tags": ["fee"], "gold": {"intent": "search_parking", "area": "석촌역", "near_me": true, "free_only": true}}
+{"id": "h010", "query": "시간당 2500원 이하 공영주차장", "tags": ["fee"], "gold": {"intent": "search_parking", "max_fee_per_hour": 2500, "operator_type": "공영"}}
+{"id": "h011", "query": "청담역 600미터 안쪽 주차장", "tags": ["radius"], "gold": {"intent": "search_parking", "area": "청담역", "radius_m": 600}}
+{"id": "h012", "query": "여기서 1키로 이내 무료 주차장", "tags": ["radius"], "gold": {"intent": "search_parking", "near_me": true, "radius_m": 1000, "free_only": true}}
+{"id": "h013", "query": "상수역 반경 300m 공영주차장", "tags": ["radius"], "gold": {"intent": "search_parking", "area": "상수역", "radius_m": 300, "operator_type": "공영"}}
+{"id": "h014", "query": "근처 2km 안에 24시간 주차장 있어?", "tags": ["radius"], "gold": {"intent": "search_parking", "near_me": true, "radius_m": 2000, "open_24h": true}}
+{"id": "h015", "query": "롯데월드 가는데 차 어디 두지", "tags": ["implicit"], "gold": {"intent": "search_parking", "area": "롯데월드"}}
+{"id": "h016", "query": "동대문역 왔는데 차 댈 곳이 없네", "tags": ["implicit"], "gold": {"intent": "search_parking", "area": "동대문역"}}
+{"id": "h017", "query": "오늘 밤새 차 두고 갈 곳 망원역 근처", "tags": ["implicit"], "gold": {"intent": "search_parking", "area": "망원역", "near_me": true, "open_24h": true}}
+{"id": "h018", "query": "이대역 앞에서 잠깐 차 세울 데 없을까", "tags": ["implicit"], "gold": {"intent": "search_parking", "area": "이대역"}}
+{"id": "h019", "query": "을지로입구역 민영 말고 공영주차장", "tags": ["negation"], "gold": {"intent": "search_parking", "area": "을지로입구역", "operator_type": "공영"}}
+{"id": "h020", "query": "사설은 싫고 구청에서 하는 주차장으로", "tags": ["negation"], "gold": {"intent": "search_parking", "operator_type": "공영"}}
+{"id": "h021", "query": "유료 말고 무료 주차장 성수역 주변", "tags": ["negation"], "gold": {"intent": "search_parking", "area": "성수역", "near_me": true, "free_only": true}}
+{"id": "h022", "query": "공영 말고 민영주차장 삼성역", "tags": ["negation"], "gold": {"intent": "search_parking", "area": "삼성역", "operator_type": "민영"}}
+{"id": "h023", "query": "고려대병원 주차장 자리 있어?", "tags": ["place_name"], "gold": {"intent": "search_parking", "place_name": "고려대병원"}}
+{"id": "h024", "query": "홈플러스 근처 공영주차장 알려줘", "tags": ["place_name"], "gold": {"intent": "search_parking", "place_name": "홈플러스", "near_me": true, "operator_type": "공영"}}
+{"id": "h025", "query": "교보문고 광화문점 주차 되나", "tags": ["place_name"], "gold": {"intent": "search_parking", "place_name": "교보문고"}}
+{"id": "h026", "query": "할매순대국 가려는데 주변에 주차할 곳", "tags": ["place_name"], "gold": {"intent": "search_parking", "place_name": "할매순대국", "near_me": true}}
+{"id": "h027", "query": "두 번째로 길 안내해 줘", "tags": ["follow_up"], "gold": {"intent": "search_parking", "target_ref": "두 번째"}}
+{"id": "h028", "query": "3번 주차장 지금 빈자리 있어?", "tags": ["follow_up"], "gold": {"intent": "search_parking", "target_ref": "3번", "has_space_now": true}}
+{"id": "h029", "query": "거기 만차래 다른 곳 찾아줘", "tags": ["follow_up"], "gold": {"intent": "search_parking", "near_me": true, "exclude_current": true}}
+{"id": "h030", "query": "첫 번째 거 요금 얼마였지", "tags": ["follow_up"], "gold": {"intent": "search_parking", "target_ref": "첫 번째"}}
+{"id": "h031", "query": "경차는 공영주차장 할인 돼?", "tags": ["parking_rule"], "gold": {"intent": "parking_rule"}}
+{"id": "h032", "query": "임산부 차도 주차비 할인받을 수 있어?", "tags": ["parking_rule"], "gold": {"intent": "parking_rule"}}
+{"id": "h033", "query": "공영주차장 정기권 신청은 어떻게 해", "tags": ["parking_rule"], "gold": {"intent": "parking_rule"}}
+{"id": "h034", "query": "근처 맛집 추천해줘", "tags": ["out_of_scope"], "gold": {"intent": "out_of_scope"}}
+{"id": "h035", "query": "주유소 어디가 제일 싸", "tags": ["out_of_scope"], "gold": {"intent": "out_of_scope"}}
+{"id": "h036", "query": "오늘 퇴근길 막히나", "tags": ["out_of_scope"], "gold": {"intent": "out_of_scope"}}
+{"id": "h037", "query": "양재 녁 근처 주차장", "tags": ["stt_noise"], "gold": {"intent": "search_parking", "area": "양재역", "near_me": true}}
+{"id": "h038", "query": "선능역 시간당 이천 원 이하", "tags": ["stt_noise", "fee"], "gold": {"intent": "search_parking", "area": "선릉역", "max_fee_per_hour": 2000}}
+{"id": "h039", "query": "왕심니역 주변 공용 주차장", "tags": ["stt_noise"], "gold": {"intent": "search_parking", "area": "왕십리역", "near_me": true, "operator_type": "공영"}}
+{"id": "h040", "query": "당산녁 24 시간 주차장", "tags": ["stt_noise"], "gold": {"intent": "search_parking", "area": "당산역", "open_24h": true}}
