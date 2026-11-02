@@ -19,13 +19,23 @@ declare global {
 
 /** 지도 핀용 짧은 요금 문구. 요금 정보 없음을 '무료'로 보이지 않게 한다. */
 function formatFeeShort(lot: {
+  name?: string
   feePerHour: number
   feeUnknown?: boolean
   freeBaseMinutes?: number
 }): string {
-  if (lot.feeUnknown) return '미확인'
+  // 요금을 모르는 곳(카카오 검색 결과)은 "미확인" 대신 이름을 짧게 보여 준다 (오류처럼 보이지 않게)
+  if (lot.feeUnknown) {
+    const name = lot.name ?? ''
+    return name.length > 8 ? `${name.slice(0, 8)}…` : name
+  }
   if (lot.feePerHour === 0) return (lot.freeBaseMinutes ?? 0) > 0 ? '일부무료' : '무료'
   return `${lot.feePerHour.toLocaleString('ko-KR')}원`
+}
+
+/** innerHTML 에 넣는 외부 글자(카카오 장소 이름)는 태그로 해석되지 않게 바꾼다 */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
 }
 
 const routeGeomCache = new Map<string, Array<{ lat: number; lng: number }>>()
@@ -285,11 +295,11 @@ export default function MapCanvas({
         btn.type = 'button'
         btn.className = `kakao-pin-btn ${isSelected ? 'kakao-pin-btn--selected' : ''}`
         btn.setAttribute('data-pin-index', String(idx + 1))
-        btn.setAttribute('aria-label', `${idx + 1}번 ${lot.name} ${formatFeeShort(lot)}`)
+        btn.setAttribute('aria-label', `${idx + 1}번 ${lot.name}`)
         btn.innerHTML = `
           <div class="kakao-pin-bubble">
             <span class="kakao-pin-num tabular">${idx + 1}</span>
-            <span class="kakao-pin-fee tabular">${formatFeeShort(lot)}</span>
+            <span class="kakao-pin-fee tabular">${escapeHtml(formatFeeShort(lot))}</span>
           </div>
           <div class="kakao-pin-tail"></div>
         `
@@ -468,7 +478,7 @@ export default function MapCanvas({
             className={`map-pin-btn ${isSelected ? 'map-pin-btn--selected' : ''}`}
             style={{ top: pos.top, left: pos.left }}
             onClick={() => onSelectIndex(idx)}
-            aria-label={`${idx + 1}번 ${lot.name} ${formatFeeShort(lot)}`}
+            aria-label={`${idx + 1}번 ${lot.name}`}
           >
             <div className="map-pin-bubble">
               <span className="map-pin-num">{idx + 1}</span>

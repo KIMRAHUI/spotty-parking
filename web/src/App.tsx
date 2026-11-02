@@ -188,6 +188,11 @@ function formatTimeHHMM(iso: string): { h: number; m: number; hhmm: string } {
   return { h, m, hhmm }
 }
 
+/** 카카오 검색으로만 찾은 곳(요금·운영시간 정보 없음)은 이름·거리·주소만 보여 준다. "미확인"·"정보 없음"이 오류처럼 보이기 때문. */
+function basicInfoOnly(lot: { isNearbyKakao?: boolean; feeUnknown?: boolean }): boolean {
+  return Boolean(lot.isNearbyKakao || lot.feeUnknown)
+}
+
 function formatOperatingStatus(lot: RankedLot): string {
   if (lot.open24h) return '24시간 운영'
   if (
@@ -286,6 +291,7 @@ function SpinnerIcon({ size = 20 }: { size?: number }) {
 const EXAMPLE_CHIPS_INITIAL = [
   '강남역 근처 공영주차장 찾아줘',
   '역삼역 근처 시간당 3천원 이하 주차장',
+  '대구 동성로 근처 주차장 찾아줘',
 ]
 
 const EXAMPLE_CHIPS_FOLLOWUP = [
@@ -931,7 +937,7 @@ export default function App() {
       const speechParts: string[] = []
       if (res.geocoded) {
         // 같은 이름이 여러 도시에 있을 수 있어 어디 기준인지 먼저 말한다
-        speechParts.push(`${res.center.label} 기준으로 찾았어요. 다른 곳이면 도시 이름과 같이 말씀해 주세요.`)
+        speechParts.push(`${res.center.label} 기준으로 찾았어요. 다른 지역이면 대구 동성로처럼 지역 이름과 같이 말씀해 주세요.`)
       }
       if (res.isOutsideSeoul) {
         speechParts.push('서울 밖이라 요금·운영시간 정보는 없어요.')
@@ -948,9 +954,9 @@ export default function App() {
 
       const first = res.lots[0]
       const feeSummary = first.feeUnknown
-        ? '요금 정보는 없는 곳'
+        ? ''
         : feePerHourText(first.feePerHour, false, first.freeBaseMinutes)
-      if (res.isOutsideSeoul) {
+      if (res.isOutsideSeoul || first.feeUnknown) {
         speechParts.push(
           `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistance(first.distanceM)}이에요.`,
         )
@@ -1560,6 +1566,15 @@ export default function App() {
     }
     setMapReturnScreen('results')
     setScreen('map')
+    const picked = searchResult?.lots[idx]
+    if (picked) {
+      // 누른 순간(사용자 터치)에 말하므로 아이폰에서도 소리가 난다. 이어서 "네/아니요"를 듣는다.
+      speakMessage(`${idx + 1}번 ${picked.name}으로 길안내를 시작해 드릴까요?`, () => {
+        if (sttSupported()) {
+          setTimeout(() => void startVoiceListen('navconfirm', { silentPermissionError: true }), 250)
+        }
+      })
+    }
   }
 
   const handleSelectFavoriteForMap = async (fav: Favorite) => {
@@ -1947,6 +1962,11 @@ export default function App() {
                       ? `“${transcript}”`
                       : '“강남역 근처 공영주차장 찾아줘”'}
                   </p>
+                  {furMode !== 'listening' && !transcript && (
+                    <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--subtext)' }}>
+                      서울 밖은 “대구 동성로”처럼 지역 이름과 같이 말씀해 주세요
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -2169,14 +2189,25 @@ export default function App() {
                           <span className="lot-distance">
                             {formatDistance(lot.distanceM)}
                           </span>
-                          <span className="lot-dot">·</span>
-                          <span className="lot-fee">
-                            {feePerHourText(lot.feePerHour, lot.feeUnknown, lot.freeBaseMinutes)}
-                          </span>
-                          <span className="lot-dot">·</span>
-                          <span className="lot-operator">
-                            {formatOperatingStatus(lot)}
-                          </span>
+                          {basicInfoOnly(lot) ? (
+                            lot.address && (
+                              <>
+                                <span className="lot-dot">·</span>
+                                <span className="lot-operator">{lot.address}</span>
+                              </>
+                            )
+                          ) : (
+                            <>
+                              <span className="lot-dot">·</span>
+                              <span className="lot-fee">
+                                {feePerHourText(lot.feePerHour, lot.feeUnknown, lot.freeBaseMinutes)}
+                              </span>
+                              <span className="lot-dot">·</span>
+                              <span className="lot-operator">
+                                {formatOperatingStatus(lot)}
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         <div className="lot-badges">
@@ -2186,11 +2217,6 @@ export default function App() {
                             </span>
                           )}
 
-                          {lot.feeUnknown && (
-                            <span className="chip chip--muted">
-                              요금 정보 없음
-                            </span>
-                          )}
 
                           {fresh && timeInfo ? (
                             <span
@@ -2363,7 +2389,7 @@ export default function App() {
                       ? `여유 ${currentLot.realtime.available}면 · ${formatTimeHHMM(currentLot.realtime.updatedAt).hhmm} 기준`
                       : `만차 · ${formatTimeHHMM(currentLot.realtime.updatedAt).hhmm} 기준`}
                   </span>
-                ) : (
+                ) : basicInfoOnly(currentLot) ? null : (
                   <span className="chip chip--muted">실시간 정보 없음</span>
                 )}
               </div>
@@ -2376,18 +2402,22 @@ export default function App() {
                     {formatDistance(currentLot.distanceM)}
                   </span>
                 </div>
-                <div className="spec-cell">
-                  <span className="spec-label">시간당 요금</span>
-                  <span className="spec-value spec-value--accent">
-                    {formatFee(currentLot.feePerHour, currentLot.feeUnknown, currentLot.freeBaseMinutes)}
-                  </span>
-                </div>
-                <div className="spec-cell">
-                  <span className="spec-label">운영</span>
-                  <span className="spec-value">
-                    {currentLot.open24h ? '24시간' : currentLot.openNow ? '운영 중' : '종료'}
-                  </span>
-                </div>
+                {!basicInfoOnly(currentLot) && (
+                  <>
+                    <div className="spec-cell">
+                      <span className="spec-label">시간당 요금</span>
+                      <span className="spec-value spec-value--accent">
+                        {formatFee(currentLot.feePerHour, currentLot.feeUnknown, currentLot.freeBaseMinutes)}
+                      </span>
+                    </div>
+                    <div className="spec-cell">
+                      <span className="spec-label">운영</span>
+                      <span className="spec-value">
+                        {currentLot.open24h ? '24시간' : currentLot.openNow ? '운영 중' : '종료'}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="map-sheet-actions">
@@ -3135,7 +3165,7 @@ export default function App() {
               글자로 입력
             </h2>
             <p className="modal-sheet__desc">
-              찾으시는 목적지나 조건을 입력하거나 아래 예시 문장을 눌러보세요.
+              찾으시는 목적지나 조건을 입력하거나 아래 예시 문장을 눌러보세요. 서울 밖은 지역 이름과 같이 적어 주세요.
             </p>
 
             <div className="example-chips">

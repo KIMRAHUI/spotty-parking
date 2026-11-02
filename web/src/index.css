@@ -1252,6 +1252,7 @@ html.dark .navi-driving-hud-bottom__eta {
 .map-pin-fee {
   font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .map-pin-tail {
@@ -1335,6 +1336,7 @@ html.dark .navi-driving-hud-bottom__eta {
 .kakao-pin-fee {
   font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .kakao-pin-tail {

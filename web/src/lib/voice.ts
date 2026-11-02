@@ -203,8 +203,22 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
     }
     console.log('[TTS] 말하기 시작 (speechSynthesis.speak):', text.slice(0, 30))
     speechSynthesis.speak(u)
-    // 일부 기기는 onend 가 오지 않는다 → 안전장치
-    guard = setTimeout(finish, 2500 + text.length * 120)
+    // 일부 기기는 onend 가 오지 않는다 → 안전장치.
+    // 단, 아이폰 한국어 음성은 글자당 0.2초 가까이 걸려 시간만 보고 끝내면 말하는 도중에 마이크가 켜져 말이 끊긴다.
+    // 예상 시간이 지나면 실제로 아직 말하고 있는지 확인하고, 말하는 중이면 최대 시간까지 더 기다린다.
+    const speakStartedAt = Date.now()
+    const hardMaxMs = 8000 + text.length * 400
+    const checkDone = () => {
+      if (done || stopped) return
+      const stillSpeaking = speechSynthesis.speaking || speechSynthesis.pending
+      if (stillSpeaking && Date.now() - speakStartedAt < hardMaxMs) {
+        guard = setTimeout(checkDone, 400)
+        return
+      }
+      console.log('[TTS] onend 없이 안전장치로 종료')
+      finish()
+    }
+    guard = setTimeout(checkDone, 1500 + (text.length * 200) / opts.rate)
   }
 
   // 마이크가 풀릴 때까지 기다린 뒤 말한다
