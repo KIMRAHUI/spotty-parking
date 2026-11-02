@@ -56,6 +56,8 @@ import {
   setPendingFavorite,
   clearPendingFavorite,
   deleteModelCache,
+  getModelDismissedDate,
+  setModelDismissedDate,
   type BackendPref,
   type Favorite,
   type LlmStats,
@@ -160,6 +162,12 @@ function hasFeedbackToday(lotId: string): boolean {
   } catch {
     return false
   }
+}
+
+/** 기기 시간대 기준 오늘 날짜(YYYY-MM-DD). toISOString 은 UTC 라 한국에서 오전 9시 전에는 하루 어긋난다. */
+function localDateString(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 function formatDistance(m: number): string {
@@ -374,7 +382,8 @@ export default function App() {
   const [lastQuerySource, setLastQuerySource] = useState<QuerySource | null>(null)
   const [lastQueryLatencyMs, setLastQueryLatencyMs] = useState<number | null>(null)
   const [lastRuleReason, setLastRuleReason] = useState<RuleReason | undefined>(undefined)
-  const [showManualNavButton, setShowManualNavButton] = useState<boolean>(false)
+  const [highlightMic, setHighlightMic] = useState<boolean>(false)
+  const [showModelUpdateModal, setShowModelUpdateModal] = useState<boolean>(false)
   const [recentLogs, setRecentLogs] = useState<RecentQueryLog[]>(() => getRecentQueryLogs())
   const [llmStatus, setLlmStatus] = useState<LlmStatus>(() => getLlmStatus())
   const [llmStats, setLlmStats] = useState<LlmStats>(() => getLlmStats())
@@ -550,6 +559,32 @@ export default function App() {
     })()
   }, [showToast])
 
+  // AI 모델 첫 접속 시 다운로드 권유 모달
+  useEffect(() => {
+    try {
+      const stats = getLlmStats()
+      if (!stats.hasDownloaded) {
+        const today = localDateString()
+        const dismissed = getModelDismissedDate()
+        if (dismissed !== today) {
+          setShowModelUpdateModal(true)
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  // 모델 다운로드 완료 시 1초 뒤 모달 자동 닫힘
+  useEffect(() => {
+    if (showModelUpdateModal && llmStatus.ready) {
+      const timer = window.setTimeout(() => {
+        setShowModelUpdateModal(false)
+      }, 1000)
+      return () => window.clearTimeout(timer)
+    }
+  }, [showModelUpdateModal, llmStatus.ready])
+
   const clearRetrySilenceTimer = useCallback(() => {
     if (retrySilenceTimerRef.current !== null) {
       window.clearTimeout(retrySilenceTimerRef.current)
@@ -663,6 +698,7 @@ export default function App() {
 
   // 음성 중단 (말하는 중 화면을 누르면 음성 중단)
   const interruptSpeaking = useCallback(() => {
+    setHighlightMic(false)
     if (furMode === 'speaking' && stopSpeakRef.current) {
       stopSpeakRef.current()
     }
@@ -670,6 +706,7 @@ export default function App() {
 
   const startVoiceListen = useCallback(
     async (ctx: ListenContext, opts?: { silentPermissionError?: boolean; attempt?: number }) => {
+      setHighlightMic(false)
       console.log(`[App] startVoiceListen 호출 ctx=${ctx}`, opts)
       vlog(`듣기 요청 ${ctx}${opts?.attempt ? ` 재시도${opts.attempt}` : ''}`)
       ensureFirstInteraction()
@@ -990,26 +1027,19 @@ export default function App() {
 
       const hasAnyRealtime = res.lots.some((l) => l.realtimeFresh && l.realtime !== null)
       if (hasAnyRealtime) {
-        speechParts.push('빈자리 알려드릴까요, 아니면 몇 번으로 안내할까요?')
+        speechParts.push('빈자리 알려드릴까요, 아니면 몇 번으로 안내할까요? 마이크를 누르고 말씀해 주세요.')
       } else {
-        speechParts.push('몇 번으로 안내할까요?')
+        speechParts.push('몇 번으로 안내할까요? 마이크를 누르고 말씀해 주세요.')
       }
 
       const fullSpeech = speechParts.join(' ')
       setScreen('results')
 
       speakMessage(fullSpeech, () => {
-        if (sttSupported() && screenRef.current === 'results') {
-          setTimeout(() => {
-            if (screenRef.current === 'results') {
-              console.log('[App] 결과 안내 후 followup 자동 음성 듣기 시작')
-              startVoiceListen('followup', { silentPermissionError: true })
-            }
-          }, 250)
-        }
+        setHighlightMic(true)
       })
     },
-    [origin, speakMessage, startVoiceListen],
+    [origin, speakMessage],
   )
 
   useEffect(() => {
@@ -1177,15 +1207,8 @@ export default function App() {
             setSelectedLotIndex(targetIdx)
             setLastVisitedLotId(targetLot.id)
             setScreen('map')
-            const prompt = `${targetIdx + 1}번 ${targetLot.name}으로 길안내를 시작해 드릴까요?`
-            speakMessage(prompt, () => {
-              if (sttSupported()) {
-                setTimeout(() => {
-                  console.log('[App] 길안내 시작 확인 navconfirm 청취 시작')
-                  void startVoiceListen('navconfirm', { silentPermissionError: true })
-                }, 250)
-              }
-            })
+            const prompt = `${targetIdx + 1}번 ${targetLot.name}이에요. 아래 길안내 시작을 눌러 주세요.`
+            speakMessage(prompt)
             return
           }
           if (follow.kind === 'decline') {
@@ -1206,17 +1229,10 @@ export default function App() {
               }
               return `${lot.name}은 실시간 빈자리 안내가 지원되지 않는 곳이에요`
             })
-            const msg = parts.join('. ') + '. 어디로 안내해 드릴까요?'
+            const msg = parts.join('. ') + '. 어디로 안내해 드릴까요? 마이크를 누르고 말씀해 주세요.'
             setScreen('results')
             speakMessage(msg, () => {
-              if (sttSupported() && screenRef.current === 'results') {
-                setTimeout(() => {
-                  if (screenRef.current === 'results') {
-                    console.log('[App] 빈자리 안내 후 추가 followup 자동 음성 듣기 시작')
-                    startVoiceListen('followup', { silentPermissionError: true })
-                  }
-                }, 250)
-              }
+              setHighlightMic(true)
             })
             return
           }
@@ -1274,12 +1290,8 @@ export default function App() {
           setPendingAreaSearch(routeRes.place)
           setScreen('thinking')
           setStatusMessage(`${routeRes.place} 저장 주차장 없음`)
-          speakMessage(routeRes.spokenText, () => {
-            if (sttSupported()) {
-              setTimeout(() => {
-                void startVoiceListen('followup', { silentPermissionError: true })
-              }, 250)
-            }
+          speakMessage(`${routeRes.spokenText} 마이크를 누르고 말씀해 주세요.`, () => {
+            setHighlightMic(true)
           })
           return
         }
@@ -1288,12 +1300,8 @@ export default function App() {
           setSearchResult(routeRes.searchResult)
           setSelectedLotIndex(0)
           setScreen('results')
-          speakMessage(routeRes.spokenText, () => {
-            if (sttSupported()) {
-              setTimeout(() => {
-                void startVoiceListen('followup', { silentPermissionError: true })
-              }, 250)
-            }
+          speakMessage(`${routeRes.spokenText} 마이크를 누르고 말씀해 주세요.`, () => {
+            setHighlightMic(true)
           })
           return
         }
@@ -1303,13 +1311,7 @@ export default function App() {
           setSelectedLotIndex(0)
           setLastVisitedLotId(routeRes.lot.id)
           setScreen('map')
-          speakMessage(routeRes.spokenText, () => {
-            if (sttSupported()) {
-              setTimeout(() => {
-                void startVoiceListen('navconfirm', { silentPermissionError: true })
-              }, 250)
-            }
-          })
+          speakMessage(`${routeRes.lot.name}이에요. 아래 길안내 시작을 눌러 주세요.`)
           return
         }
       }
@@ -1550,11 +1552,12 @@ export default function App() {
         }
       : null)
 
-  // 하단 탭(음성 안내/주차장/설정)은 듣는 중·말하는 중·지도·만족도 화면에서 숨김
+  // 하단 탭(음성 안내/주차장/설정)은 듣는 중·말하는 중·결과·지도·만족도 화면에서 숨김
   const isListeningOrSpeaking = furMode === 'listening' || furMode === 'speaking'
   const hideBottomNav =
     isListeningOrSpeaking ||
     screen === 'thinking' ||
+    screen === 'results' ||
     screen === 'map' ||
     screen === 'satisfaction' ||
     screen === 'save_sheet'
@@ -1592,12 +1595,7 @@ export default function App() {
     setScreen('map')
     const picked = searchResult?.lots[idx]
     if (picked) {
-      // 누른 순간(사용자 터치)에 말하므로 아이폰에서도 소리가 난다. 이어서 "네/아니요"를 듣는다.
-      speakMessage(`${idx + 1}번 ${picked.name}으로 길안내를 시작해 드릴까요?`, () => {
-        if (sttSupported()) {
-          setTimeout(() => void startVoiceListen('navconfirm', { silentPermissionError: true }), 250)
-        }
-      })
+      speakMessage(`${idx + 1}번 ${picked.name}이에요. 아래 길안내 시작을 눌러 주세요.`)
     }
   }
 
@@ -1658,9 +1656,10 @@ export default function App() {
     setLastVisitedLotId(fav.lotId)
     setMapReturnScreen('my')
     setScreen('map')
+    speakMessage(`${fav.name}이에요. 아래 길안내 시작을 눌러 주세요.`)
   }
 
-  const startKakaoNavigationWithMode = (mode: 'auto' | 'manual', triggeredByVoice = false) => {
+  const startKakaoNavigationWithMode = (mode: 'auto' | 'manual') => {
     if (!currentLot) return
     setPcLocationConfirmOpen(false)
 
@@ -1729,20 +1728,6 @@ export default function App() {
       isNavigatingRef.current = true
       altRequestRef.current = null
       void startVoiceListen('navigating', { silentPermissionError: true })
-
-      // 음성으로 시작된 경우 1.5초 뒤 사파리 차단 여부 감지 (화면이 여전히 보이면 차단된 것)
-      if (triggeredByVoice) {
-        window.setTimeout(() => {
-          if (document.visibilityState === 'visible') {
-            console.log('[App] 사파리 외부 앱 열기 차단 감지: 수동 길안내 버튼 노출')
-            vlog('카카오맵 열기 차단됨 → 버튼')
-            setShowManualNavButton(true)
-            speakMessage('화면의 길안내 버튼을 눌러 주세요.')
-          }
-        }, 1500)
-      } else {
-        setShowManualNavButton(false)
-      }
       return
     }
 
@@ -1763,7 +1748,7 @@ export default function App() {
       return
     }
     // 버튼 클릭이므로 동기적으로 즉시 카카오맵 실행
-    startKakaoNavigationWithMode('auto', false)
+    startKakaoNavigationWithMode('auto')
   }
 
   const handleParkingComplete = () => {
@@ -1817,7 +1802,7 @@ export default function App() {
     }
 
     // 이미 로그인된 상태: 즉시 서버 및 로컬 저장
-    const res = await saveFavoriteUnified(saveCandidateLot, dest, true)
+    await saveFavoriteUnified(saveCandidateLot, dest, true)
     const updated = await fetchFavoritesUnified(true)
     setFavorites(updated)
     if (searchResult) {
@@ -1828,7 +1813,7 @@ export default function App() {
         ),
       })
     }
-    showToast(res.onServer ? '즐겨찾기에 저장했어요' : '기기에 저장했어요')
+    showToast('내 주차장에 저장했어요')
     setScreen('settings')
   }
 
@@ -1843,7 +1828,7 @@ export default function App() {
     await clearFavoritesUnified(userSession.loggedIn)
     setFavorites([])
     setConfirmClearOpen(false)
-    showToast('즐겨찾기를 모두 삭제했어요')
+    showToast('내 주차장을 모두 삭제했어요')
   }
 
   // 파형 막대 높이 계산 (듣는 중일 때 levelRef 반응)
@@ -2280,9 +2265,10 @@ export default function App() {
               </p>
               <button
                 type="button"
-                className="voice-prompt-btn"
+                className={`voice-prompt-btn ${highlightMic ? 'pulse-highlight' : ''}`}
                 onClick={(e) => {
                   e.stopPropagation()
+                  setHighlightMic(false)
                   startVoiceListen('followup')
                 }}
               >
@@ -2446,17 +2432,32 @@ export default function App() {
               </div>
 
               <div className="map-sheet-actions">
+                <div className="map-sheet-actions__row">
+                  <button
+                    type="button"
+                    className="btn-primary map-sheet-btn-nav"
+                    onClick={handleStartKakaoNavi}
+                  >
+                    <NavArrowIcon size={20} />
+                    <span>길안내 시작</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`map-mic-btn ${highlightMic ? 'pulse-highlight' : ''}`}
+                    aria-label="마이크 누르고 말하기"
+                    title="마이크 누르고 말하기"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setHighlightMic(false)
+                      startVoiceListen('followup')
+                    }}
+                  >
+                    <MicIcon size={22} />
+                  </button>
+                </div>
                 <button
                   type="button"
-                  className="btn-primary"
-                  onClick={handleStartKakaoNavi}
-                >
-                  <NavArrowIcon size={20} />
-                  <span>길안내 시작</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
+                  className="map-sheet-btn-done"
                   onClick={handleParkingComplete}
                 >
                   주차 완료
@@ -2545,7 +2546,7 @@ export default function App() {
                   </div>
                   {!userSession.loggedIn && (
                     <p className="setting-block__hint" style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--subtext)', lineHeight: 1.5 }}>
-                      주차 후 '좋았어요'를 누르면 카카오로 저장할 수 있어요
+                      주차 후 '좋았어요'를 누르면 내 주차장에 저장할 수 있어요
                     </p>
                   )}
                 </div>
@@ -2628,18 +2629,18 @@ export default function App() {
         {/* ⑧ 설정 화면 */}
         {screen === 'settings' && (
           <div className="settings-screen">
-            {/* ① AI 모델 (온디바이스 Gemma-3-270m) */}
+            {/* ① AI 모델 */}
             <section className="settings-section" aria-labelledby="ai-model-heading">
               <div className="settings-section__header">
                 <h2 id="ai-model-heading" className="settings-section__title">
-                  AI 모델 (온디바이스)
+                  AI 모델
                 </h2>
                 <span className="settings-section__count" style={{ fontSize: 13 }}>
                   {llmStatus.ready
-                    ? `준비됨 · ${llmStatus.backend === 'webgpu' ? 'WebGPU' : 'CPU(WASM)'}`
+                    ? (devMode ? `준비됨 · ${llmStatus.backend === 'webgpu' ? 'WebGPU' : 'CPU(WASM)'}` : '준비됨')
                     : llmStatus.loading
                       ? `받는 중 ${llmStatus.progress}%`
-                      : '미설치'}
+                      : '기본 모드'}
                 </span>
               </div>
 
@@ -2647,20 +2648,32 @@ export default function App() {
                 {/* 모델 상태 및 다운로드 정보 */}
                 <div className="setting-block">
                   <div className="setting-block__row">
-                    <span className="setting-block__label">Gemma-3-270m LoRA v2</span>
+                    <span className="setting-block__label">
+                      {devMode ? 'Gemma-3-270m LoRA v2' : 'AI 모델'}
+                    </span>
                     <span className="setting-block__value" style={{ fontWeight: 600 }}>
-                      {llmStatus.statusText}
+                      {llmStatus.ready
+                        ? '준비됨'
+                        : llmStatus.loading
+                          ? `받는 중 ${llmStatus.progress}%`
+                          : '기본 모드'}
                     </span>
                   </div>
-                  <p className="setting-block__hint" style={{ margin: '4px 0 10px', fontSize: 12, opacity: 0.75 }}>
-                    기기 내부 브라우저에서 직접 실행되는 경량 파인튜닝 모델(fp16 ONNX, 약 300MB)입니다.
-                    {llmStats.downloadTimeMs && (
-                      <> · 첫 다운로드: {(llmStats.downloadTimeMs / 1000).toFixed(1)}초</>
-                    )}
-                    {llmStats.loadTimeMs && (
-                      <> · 불러오기: {(llmStats.loadTimeMs / 1000).toFixed(1)}초</>
-                    )}
-                  </p>
+
+                  {devMode && (
+                    <p className="setting-block__hint" style={{ margin: '4px 0 10px', fontSize: 12, opacity: 0.75 }}>
+                      기기 내부 브라우저에서 직접 실행되는 경량 파인튜닝 모델(fp16 ONNX, 약 300MB)입니다.
+                      {llmStats.downloadTimeMs && (
+                        <> · 첫 다운로드: {(llmStats.downloadTimeMs / 1000).toFixed(1)}초</>
+                      )}
+                      {llmStats.loadTimeMs && (
+                        <> · 불러오기: {(llmStats.loadTimeMs / 1000).toFixed(1)}초</>
+                      )}
+                      {llmStatus.backend && (
+                        <> · 백엔드: {llmStatus.backend === 'webgpu' ? 'WebGPU' : 'CPU(WASM)'}</>
+                      )}
+                    </p>
+                  )}
 
                   {devMode && llmStatus.selfCheckInfo && (
                     <p style={{ margin: '0 0 10px', fontSize: 11, opacity: 0.8, color: 'var(--blue)', wordBreak: 'break-all' }}>
@@ -2668,54 +2681,44 @@ export default function App() {
                     </p>
                   )}
 
+                  {/* 2회 연속 크래시로 자동 불러오기가 중단된 경우: 작은 회색 글씨 + 글자 버튼 "다시 받기" */}
                   {llmStatus.crashed && (() => {
                     const lastStage = llmStatus.lastStageInfo ?? getLlmLastStage()
                     const dev = getDeviceInfo()
                     return (
-                      <div
-                        role="alert"
-                        style={{
-                          padding: '12px 14px',
-                          marginBottom: 10,
-                          borderRadius: 12,
-                          backgroundColor: 'var(--full-bg)',
-                          border: '1px solid var(--full-border)',
-                          fontSize: 13,
-                          lineHeight: 1.5,
-                          color: 'var(--full)',
-                        }}
-                      >
-                        <div style={{ fontWeight: 600, marginBottom: devMode ? 4 : 8 }}>
-                          지난번 AI 모델을 불러오다 앱이 종료됐어요. 메모리가 부족할 수 있어요.
+                      <div className="crashed-info-block" style={{ margin: '8px 0 4px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 13, color: 'var(--subtext)', lineHeight: 1.4 }}>
+                            AI 모델을 불러오지 못해 기본 모드로 동작 중이에요
+                          </span>
+                          <button
+                            type="button"
+                            className="btn-text-action"
+                            style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontWeight: 600, fontSize: 13, cursor: 'pointer', padding: '4px 0', textDecoration: 'underline' }}
+                            onClick={() => {
+                              retryLoadModel()
+                            }}
+                          >
+                            다시 받기
+                          </button>
                         </div>
                         {devMode && (
-                          <>
+                          <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, backgroundColor: 'var(--recessed)', fontSize: 11, opacity: 0.85, lineHeight: 1.4 }}>
                             {lastStage && (
-                              <div style={{ fontSize: 12, opacity: 0.95, marginBottom: 4, fontFamily: 'monospace' }}>
-                                마지막 단계: {lastStage.stage} · {lastStage.time}
-                                {lastStage.detail ? ` (${lastStage.detail})` : ''}
+                              <div style={{ fontFamily: 'monospace', marginBottom: 2 }}>
+                                마지막 단계: {lastStage.stage} · {lastStage.time} {lastStage.detail ? `(${lastStage.detail})` : ''}
                               </div>
                             )}
-                            <div style={{ fontSize: 11, opacity: 0.8, marginBottom: 8, lineHeight: 1.4 }}>
+                            <div>
                               환경: WebGPU {dev.hasGpu ? '있음' : '없음'} · {dev.osVer} · JS힙: {dev.memStr}
                             </div>
-                          </>
+                          </div>
                         )}
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          style={{ minHeight: 44, width: '100%' }}
-                          onClick={() => {
-                            retryLoadModel()
-                          }}
-                        >
-                          다시 시도
-                        </button>
                       </div>
                     )
                   })()}
 
-                  {!llmStatus.ready && !llmStatus.crashed && (
+                  {!llmStats.hasDownloaded && !llmStatus.ready && !llmStatus.crashed && (
                     <button
                       type="button"
                       className="btn-primary"
@@ -3155,11 +3158,16 @@ export default function App() {
 
             <button
               type="button"
-              className="btn-kakao"
+              className="btn-primary"
               onClick={handleKakaoSave}
             >
-              {userSession.loggedIn ? '카카오로 저장하기' : '카카오로 로그인하고 저장'}
+              주차장 저장하기
             </button>
+            {!userSession.loggedIn && (
+              <p className="save-sheet-hint">
+                카카오 로그인 후 내 주차장에 저장돼요
+              </p>
+            )}
 
             <button
               type="button"
@@ -3262,7 +3270,7 @@ export default function App() {
           >
             <div className="sheet-handle" />
             <h2 id="confirm-clear-title" className="modal-sheet__title">
-              저장된 즐겨찾기를 모두 삭제할까요?
+              저장된 내 주차장을 모두 삭제할까요?
             </h2>
             <p className="modal-sheet__desc">
               삭제한 주차장 목록은 복구할 수 없습니다.
@@ -3330,33 +3338,75 @@ export default function App() {
         </div>
       )}
 
-      {/* 사파리 음성 제스처 차단 시 노출되는 수동 카카오맵 실행 버튼 */}
-      {showManualNavButton && currentLot && (
-        <aside
-          role="region"
-          aria-label="길안내 시작"
-          style={{
-            position: 'fixed',
-            bottom: hideBottomNav ? 20 : 76,
-            left: 16,
-            right: 16,
-            zIndex: 9990,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}
+      {/* AI 모델 다운로드 업데이트 모달 */}
+      {showModelUpdateModal && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="model-update-title"
+          onClick={() => setShowModelUpdateModal(false)}
         >
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => {
-              setShowManualNavButton(false)
-              startKakaoNavigationWithMode('auto', false)
-            }}
+          <section
+            className="modal-sheet model-update-modal"
+            onClick={(e) => e.stopPropagation()}
           >
-            <span>카카오맵으로 길안내 시작</span>
-          </button>
-        </aside>
+            <div className="sheet-handle" />
+            <h2 id="model-update-title" className="modal-sheet__title">
+              업데이트가 있어요
+            </h2>
+
+            {llmStatus.ready ? (
+              <div className="model-update-content">
+                <p className="model-update-done">준비됐어요</p>
+              </div>
+            ) : llmStatus.loading ? (
+              <div className="model-update-content">
+                <p className="model-update-progress tabular">
+                  받는 중 {llmStatus.progress}%
+                </p>
+                <div className="progress-bar-wrap">
+                  <div
+                    className="progress-bar-fill"
+                    style={{ width: `${Math.min(100, Math.max(0, llmStatus.progress))}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="modal-sheet__desc">
+                  더 정확하게 알아듣는 AI 모델을 받아 주세요. 약 300MB, 와이파이 권장
+                </p>
+                <div className="model-update-actions">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      startLoadModel()
+                    }}
+                  >
+                    지금 받기
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-recessed"
+                    onClick={() => {
+                      try {
+                        const today = localDateString()
+                        setModelDismissedDate(today)
+                      } catch {
+                        /* ignore */
+                      }
+                      setShowModelUpdateModal(false)
+                    }}
+                  >
+                    나중에
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
       )}
 
       {/* 하단 탭 (음성 안내 / 주차장 / MY / 설정) */}
@@ -3381,7 +3431,7 @@ export default function App() {
             <button
               type="button"
               className={`bottom-nav__tab ${
-                screen === 'results' ? 'bottom-nav__tab--active' : ''
+                (screen as ScreenId) === 'results' ? 'bottom-nav__tab--active' : ''
               }`}
               onClick={async () => {
                 stopAllVoice()

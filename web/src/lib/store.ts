@@ -79,6 +79,8 @@ const KEY = {
   recentQueries: 'vc.recent_queries',
   devMode: 'vc.dev_mode',
   pendingFav: 'vc.pending_fav',
+  llmCrashCount: 'vc.llm_crash_count',
+  modelDismissedDate: 'vc.model_dismissed_date',
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -332,4 +334,54 @@ export async function deleteModelCache(): Promise<void> {
   })
   clearLlmLoadingMarker()
   clearLlmLastStage()
+  clearLlmCrashCount()
 }
+
+/** 모델 로드 중 비정상 종료(크래시) 연속 횟수를 반환한다. */
+export function getLlmCrashCount(): number {
+  try {
+    const raw = localStorage.getItem(KEY.llmCrashCount)
+    return raw ? parseInt(raw, 10) || 0 : 0
+  } catch {
+    return 0
+  }
+}
+
+/** 모델 로드 크래시 횟수를 1 증가시키고 반환한다. */
+export function incrementLlmCrashCount(): number {
+  try {
+    const next = getLlmCrashCount() + 1
+    localStorage.setItem(KEY.llmCrashCount, String(next))
+    return next
+  } catch {
+    return 1
+  }
+}
+
+/** 모델 로드 크래시 횟수를 초기화한다. */
+export function clearLlmCrashCount(): void {
+  try {
+    localStorage.removeItem(KEY.llmCrashCount)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** AI 모델 다운로드 모달 [나중에]를 누른 날짜(YYYY-MM-DD)를 반환한다. */
+export function getModelDismissedDate(): string | null {
+  try {
+    return localStorage.getItem(KEY.modelDismissedDate)
+  } catch {
+    return null
+  }
+}
+
+/** AI 모델 다운로드 모달 [나중에]를 누른 날짜를 저장한다. */
+export function setModelDismissedDate(dateStr: string): void {
+  try {
+    localStorage.setItem(KEY.modelDismissedDate, dateStr)
+  } catch {
+    /* ignore */
+  }
+}
+

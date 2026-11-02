@@ -21,6 +21,9 @@ import {
   saveLlmLastStage,
   getLlmLastStage,
   clearLlmLastStage,
+  getLlmCrashCount,
+  incrementLlmCrashCount,
+  clearLlmCrashCount,
   type BackendPref,
   type LlmStageInfo,
   type RuleReason,
@@ -84,9 +87,36 @@ export interface LlmStatus {
 }
 
 let worker: Worker | null = null;
-const initialCrashed = Boolean(getLlmLoadingMarker());
+const initialLoadingMarker = getLlmLoadingMarker();
+const initialCrashed = Boolean(initialLoadingMarker);
 const initialLastStage = getLlmLastStage();
 const initialBackendPref = getLlmBackendPref();
+
+let willAutoRetryCrash = false;
+let isConsecutiveCrashed = false;
+
+if (initialCrashed) {
+  const count = getLlmCrashCount();
+  if (count === 0) {
+    // 1번째 크래시: 다음 접속 때 자동으로 한 번만 더 시도
+    incrementLlmCrashCount();
+    clearLlmLoadingMarker();
+    willAutoRetryCrash = true;
+    isConsecutiveCrashed = false;
+  } else {
+    // 2번 연속 꺼짐: 자동 불러오기를 멈춤. 횟수를 2 이상으로 올려 두어야 다음 접속에도 계속 멈춘다
+    // (안 올리면 다음 접속에서 다시 자동 불러오기 → 꺼짐이 번갈아 반복된다)
+    if (count < 2) incrementLlmCrashCount();
+    clearLlmLoadingMarker();
+    willAutoRetryCrash = false;
+    isConsecutiveCrashed = true;
+  }
+} else {
+  // 로딩 마커가 없는데 이미 2회 이상 크래시 기록이 남아있는 경우 방어
+  if (getLlmCrashCount() >= 2) {
+    isConsecutiveCrashed = true;
+  }
+}
 
 const currentStatus: LlmStatus = {
   ready: false,
@@ -94,8 +124,8 @@ const currentStatus: LlmStatus = {
   progress: 0,
   backend: 'wasm',
   backendPref: initialBackendPref,
-  statusText: initialCrashed ? '지난번 로드 중 앱 비정상 종료' : '모델 없음',
-  crashed: initialCrashed,
+  statusText: isConsecutiveCrashed ? 'AI 모델을 불러오지 못해 기본 모드로 동작 중이에요' : '기본 모드',
+  crashed: isConsecutiveCrashed,
   lastStageInfo: initialLastStage,
 };
 
@@ -160,6 +190,7 @@ export function getLlmWorker(): Worker | null {
             if (currentStatus.ready) {
               clearLlmLoadingMarker();
               clearLlmLastStage();
+              clearLlmCrashCount();
               currentStatus.crashed = false;
               currentStatus.lastStageInfo = null;
               currentStatus.statusText = `준비됨 (${currentStatus.backend === 'webgpu' ? 'WebGPU' : 'CPU(WASM)'})`;
@@ -222,10 +253,15 @@ export function getLlmWorker(): Worker | null {
       // 초기 상태 점검 요청
       worker.postMessage({ type: 'check_status' });
 
-      // 이미 다운로드 이력이 있고, 직전에 크래시가 발생하지 않은 경우에만 자동 로드
+      // 이미 다운로드 이력이 있고, 직전에 크래시로 중단되지 않은 경우(또는 1회차 자동 재시도)에 자동 로드
       const stats = getLlmStats();
-      if (stats.hasDownloaded && !stats.disabled && !currentStatus.crashed) {
-        startLoadModel();
+      if (stats.hasDownloaded && !stats.disabled) {
+        if (willAutoRetryCrash) {
+          console.log('[LLM] 지난번 크래시 발생 후 1회 자동 재시도 로드');
+          startLoadModel();
+        } else if (!currentStatus.crashed) {
+          startLoadModel();
+        }
       }
     } catch (e) {
       console.warn('[LLM] Worker 생성 실패:', e);
@@ -263,6 +299,7 @@ export function startLoadModel(backendPref?: BackendPref): void {
 export function retryLoadModel(backendPref?: BackendPref): void {
   clearLlmLoadingMarker();
   clearLlmLastStage();
+  clearLlmCrashCount();
   currentStatus.crashed = false;
   currentStatus.lastStageInfo = null;
   startLoadModel(backendPref);
