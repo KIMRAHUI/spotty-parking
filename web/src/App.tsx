@@ -1552,12 +1552,11 @@ export default function App() {
         }
       : null)
 
-  // 하단 탭(음성 안내/주차장/설정)은 듣는 중·말하는 중·결과·지도·만족도 화면에서 숨김
+  // 하단 탭(음성 안내/주차장/MY/설정)은 홈(듣는 중·말하는 중)·생각 중·지도·만족도 화면에서만 숨김 (주차장·MY·설정 페이지에서는 항상 표시)
   const isListeningOrSpeaking = furMode === 'listening' || furMode === 'speaking'
   const hideBottomNav =
-    isListeningOrSpeaking ||
+    (screen === 'home' && isListeningOrSpeaking) ||
     screen === 'thinking' ||
-    screen === 'results' ||
     screen === 'map' ||
     screen === 'satisfaction' ||
     screen === 'save_sheet'
@@ -3431,7 +3430,7 @@ export default function App() {
             <button
               type="button"
               className={`bottom-nav__tab ${
-                (screen as ScreenId) === 'results' ? 'bottom-nav__tab--active' : ''
+                screen === 'results' ? 'bottom-nav__tab--active' : ''
               }`}
               onClick={async () => {
                 stopAllVoice()

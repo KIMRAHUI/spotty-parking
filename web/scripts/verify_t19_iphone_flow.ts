@@ -104,18 +104,18 @@ async function main() {
   await page2.locator('.results-screen').waitFor({ state: 'visible', timeout: 5000 })
   console.log('- 결과 화면 표시 성공')
 
-  // 결과 화면에서 하단 탭 내비게이션 숨김 확인
+  // 결과 화면(주차장 페이지)에서 하단 탭 내비게이션 노출 확인
   const bottomNavVisible = await page2.locator('.bottom-nav').isVisible()
-  console.log(`- 결과 화면에서 하단 탭 네비 숨김 여부: ${!bottomNavVisible ? '성공 (숨김)' : '실패 (보임)'}`)
-  if (bottomNavVisible) {
-    throw new Error('결과 화면에서 하단 탭 네비가 보이고 있습니다.')
+  console.log(`- 결과 화면(주차장 페이지)에서 하단 탭 네비 노출 여부: ${bottomNavVisible ? '성공 (보임)' : '실패 (숨김)'}`)
+  if (!bottomNavVisible) {
+    throw new Error('결과 화면(주차장 페이지)에서 하단 탭 네비가 보이지 않습니다.')
   }
 
-  // 마이크 버튼이 전체 화면에서 딱 1개(voice-prompt-bar 안의 것)만 존재하는지 확인
-  const micButtonsCount = await page2.locator('.voice-prompt-btn').count()
-  console.log(`- 결과 화면 내 음성 프롬프트 마이크 버튼 수: ${micButtonsCount}개 (기대: 1개)`)
-  if (micButtonsCount !== 1) {
-    throw new Error(`마이크 버튼 수 불일치: ${micButtonsCount}`)
+  const activeTab = page2.locator('.bottom-nav__tab--active')
+  const activeTabText = await activeTab.innerText()
+  console.log(`- 하단 탭 활성 메뉴: "${activeTabText}"`)
+  if (!activeTabText.includes('주차장')) {
+    throw new Error(`활성 탭 불일치: ${activeTabText}`)
   }
 
   await page2.screenshot({ path: path.join(SCREENSHOT_DIR, '03_search_results.png') })
