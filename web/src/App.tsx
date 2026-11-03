@@ -820,7 +820,10 @@ export default function App() {
       // 마이크를 두 곳(음성 인식 + 소리 크기)이 동시에 열면 음성 인식이 빈 소리만 받을 수 있다.
       const autoStarted = Boolean(opts?.silentPermissionError)
       vlog(autoStarted ? '자동 듣기 (털공 마이크 끔)' : '눌러서 듣기')
-      if (!disableMicLevelRef.current && ctx !== 'navigating' && !autoStarted) {
+      // 11/03: 누른 듣기에서도 털공 마이크(MicLevel)를 열지 않는다. 개발자 모드를 끄면 아이폰이 마이크를 켜 놓고도
+      // 소리를 안 넣어 주는 일이 반복됐다 → 마이크는 음성 인식 하나만 쓴다 (털공은 듣는 중 애니메이션만).
+      const useMicLevel = false
+      if (useMicLevel && !disableMicLevelRef.current && ctx !== 'navigating' && !autoStarted) {
         const mic = new MicLevel()
         micLevelObjRef.current = mic
         mic.start().then((ok) => {
@@ -851,19 +854,46 @@ export default function App() {
         }, 15000)
       }
 
+      // 마이크는 켜졌는데 5초 동안 소리가 하나도 안 들어오면(아이폰이 소리를 안 넘겨줌) 기다리지 않고 바로 알린다.
+      // 사용자는 계속 말하고 있는데 앱만 못 듣는 상황이라, 15초 조용히 기다리면 고장처럼 보인다.
+      let noSoundTimer: number | null = null
+      const clearNoSoundTimer = () => {
+        if (noSoundTimer !== null) {
+          window.clearTimeout(noSoundTimer)
+          noSoundTimer = null
+        }
+      }
+      if (!autoStarted && ctx !== 'navigating') {
+        noSoundTimer = window.setTimeout(() => {
+          noSoundTimer = null
+          if (gen !== listenGenRef.current) return
+          vlog('5초 동안 소리 안 들어옴 → 다시 누르기 안내')
+          clearFollowupSilenceTimer()
+          listenGenRef.current += 1
+          stopListenRef.current?.()
+          stopListenRef.current = null
+          setFurMode('idle')
+          setHighlightMic(true)
+          showToast('잘 안 들렸어요. 다시 눌러 말씀해 주세요')
+        }, 5000)
+      }
+
       let handledFinal = false
       stopListenRef.current = listen({
         // 말소리가 들리기 시작하면 무응답 종료 타이머를 끈다 (아이폰은 말이 끝나야 결과가 온다)
         onSpeechStart: () => {
+          clearNoSoundTimer()
           clearFollowupSilenceTimer()
         },
         onInterim: (t) => {
+          clearNoSoundTimer()
           clearRetrySilenceTimer()
           clearFollowupSilenceTimer()
           setTranscript(t)
         },
         onFinal: (t) => {
           handledFinal = true
+          clearNoSoundTimer()
           clearRetrySilenceTimer()
           clearFollowupSilenceTimer()
           setTranscript(t)
@@ -876,6 +906,7 @@ export default function App() {
         },
         onError: (code) => {
           console.warn(`[App] listen onError 수신 (ctx=${ctx}, code=${code})`)
+          clearNoSoundTimer()
           errored = true
           setDebugLine(`듣기 오류: ${code} (${ctx})`)
           if (
@@ -924,6 +955,7 @@ export default function App() {
         },
         onEnd: () => {
           console.log(`[App] listen onEnd 수신 (ctx=${ctx}, handledFinal=${handledFinal})`)
+          clearNoSoundTimer()
           cancelAnimationFrame(rafLevelSyncRef.current)
           micLevelObjRef.current?.stop()
           micLevelObjRef.current = null
@@ -942,7 +974,7 @@ export default function App() {
         },
       })
     },
-    [clearFollowupSilenceTimer, clearRetrySilenceTimer, ensureFirstInteraction, openSatisfactionForPending, stopAllVoice],
+    [clearFollowupSilenceTimer, clearRetrySilenceTimer, ensureFirstInteraction, openSatisfactionForPending, showToast, stopAllVoice],
   )
 
   /**
