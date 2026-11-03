@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import FurBall, { type FurBallMode } from './components/FurBall'
 import MapCanvas from './components/MapCanvas'
-import { extractQuery, parseFollowUp } from './lib/extract'
+import { extractQuery, parseFollowUp, ORDINALS } from './lib/extract'
 import {
   extractQuerySmart,
   getLlmStatus,
@@ -340,6 +340,8 @@ export default function App() {
   const searchResultRef = useRef<SearchResult | null>(null)
   searchResultRef.current = searchResult
   const [selectedLotIndex, setSelectedLotIndex] = useState<number>(0)
+  const selectedLotIndexRef = useRef<number>(0)
+  selectedLotIndexRef.current = selectedLotIndex
   const [lastVisitedLotId, setLastVisitedLotId] = useState<string | null>(null)
   const [feedbackOverrideLot, setFeedbackOverrideLot] = useState<{ id: string; name: string } | null>(null)
   const [retryPrompt, setRetryPrompt] = useState<PendingRoute | null>(null)
@@ -383,6 +385,7 @@ export default function App() {
   const [lastQueryLatencyMs, setLastQueryLatencyMs] = useState<number | null>(null)
   const [lastRuleReason, setLastRuleReason] = useState<RuleReason | undefined>(undefined)
   const [highlightMic, setHighlightMic] = useState<boolean>(false)
+  const [highlightNaviBtn, setHighlightNaviBtn] = useState<boolean>(false)
   const [showModelUpdateModal, setShowModelUpdateModal] = useState<boolean>(false)
   const [recentLogs, setRecentLogs] = useState<RecentQueryLog[]>(() => getRecentQueryLogs())
   const [llmStatus, setLlmStatus] = useState<LlmStatus>(() => getLlmStatus())
@@ -1055,6 +1058,23 @@ export default function App() {
     }
   }, [lastVisitedLotId, runSearchAndSpeak])
 
+  const handleParkingComplete = useCallback(() => {
+    void closeNavNotification()
+    stopAllVoice()
+    stopAllVoice()
+    setFurMode('idle')
+    setFeedbackOverrideLot(null)
+    const activeRes = searchResultRef.current ?? searchResult
+    const targetLot = activeRes?.lots[selectedLotIndexRef.current] ?? activeRes?.lots[0] ?? null
+    if (targetLot) {
+      const pending = readPendingRoute()
+      if (pending && pending.lotId === targetLot.id) {
+        writePendingRoute({ ...pending, asked: true })
+      }
+    }
+    setScreen('satisfaction')
+  }, [searchResult, stopAllVoice])
+
   const handleUserUtterance = useCallback(
     async (rawText: string, ctx: ListenContext) => {
       const text = rawText.trim()
@@ -1186,7 +1206,58 @@ export default function App() {
         follow,
       })
 
-      if (hasLots && activeSearchResult) {
+      // 지도 화면 전용 분기 (번호 선택, 길안내 시작 유도, 목록 복귀, 주차 완료)
+      if (currentScreen === 'map' && activeSearchResult && activeSearchResult.lots.length > 0) {
+        // 1. 주차했어 / 도착했어
+        if (/도착|주차\s*(했|완료|끝)|세웠|다\s*왔/.test(text)) {
+          vlog('해석 map/주차완료')
+          handleParkingComplete()
+          return
+        }
+
+        // 2. 목록 / 다른 데 / 뒤로 (단, "주차장"이 들어간 새 검색 발화는 제외)
+        if (/목록|뒤로|결과|다른\s*(데|곳)|딴\s*(데|곳)/.test(text) && !/주차장/.test(text)) {
+          vlog('해석 map/목록')
+          setScreen('results')
+          speakMessage('목록으로 돌아왔어요.')
+          return
+        }
+
+        // 3. N번 / N번째 가 포함된 경우 (예: "2번으로 안내해줘")
+        let matchedIdx: number | null = null
+        for (const [re, i] of ORDINALS) {
+          if (re.test(text)) {
+            matchedIdx = i
+            break
+          }
+        }
+        if (matchedIdx === null) {
+          const numM = text.match(/([1-9])\s*번/)
+          if (numM) matchedIdx = parseInt(numM[1], 10) - 1
+        }
+
+        if (matchedIdx !== null) {
+          const targetIdx = Math.min(Math.max(0, matchedIdx), activeSearchResult.lots.length - 1)
+          const targetLot = activeSearchResult.lots[targetIdx]
+          vlog(`해석 map/번호 ${targetIdx + 1}번`)
+          setFeedbackOverrideLot(null)
+          setSelectedLotIndex(targetIdx)
+          setLastVisitedLotId(targetLot.id)
+          setHighlightNaviBtn(true)
+          speakMessage(`${targetIdx + 1}번 ${targetLot.name}이에요. 아래 길안내 시작을 눌러 주세요.`)
+          return
+        }
+
+        // 4. 길안내 시작 요청 (번호 없음): "길안내 / 안내 / 시작 / 출발 / 가자 / 가줘 / 여기로"
+        if (/길\s*안내|안내|시작|출발|가자|가줘|여기로|거기로|길\s*찾/.test(text)) {
+          vlog('해석 map/길안내시작유도')
+          setHighlightNaviBtn(true)
+          speakMessage('아래 길안내 시작 버튼을 눌러 주세요.')
+          return
+        }
+      }
+
+      if (currentScreen === 'results' && hasLots && activeSearchResult) {
         if (/지도/.test(text)) {
           const idxMatch = /2\s*번|두\s*번째/.test(text) ? 1 : /3\s*번|세\s*번째/.test(text) ? 2 : 0
           const targetIdx = Math.min(idxMatch, activeSearchResult.lots.length - 1)
@@ -1207,6 +1278,7 @@ export default function App() {
             setSelectedLotIndex(targetIdx)
             setLastVisitedLotId(targetLot.id)
             setScreen('map')
+            setHighlightNaviBtn(true)
             const prompt = `${targetIdx + 1}번 ${targetLot.name}이에요. 아래 길안내 시작을 눌러 주세요.`
             speakMessage(prompt)
             return
@@ -1365,6 +1437,7 @@ export default function App() {
     },
     [
       clearRetrySilenceTimer,
+      handleParkingComplete,
       openSatisfactionForPending,
       lastVisitedLotId,
       runSearchAndSpeak,
@@ -1382,6 +1455,10 @@ export default function App() {
   // 인식이 끝났을 때 불리는 함수를 항상 최신으로 맞춘다 (검색 결과·현재 화면을 알고 있어야 "1번으로 안내해줘"를 알아듣는다)
   useEffect(() => {
     handleUtteranceRef.current = handleUserUtterance
+    if (typeof window !== 'undefined') {
+      ;(window as any).__spotty_utterance = (text: string, ctx: ListenContext = 'followup') =>
+        handleUserUtterance(text, ctx)
+    }
   }, [handleUserUtterance])
 
   // 데모 시나리오용 초기 데이터 보장 (결과/지도/만족도 탭을 바로 열었을 때도 빈 화면이 되지 않도록)
@@ -1750,21 +1827,6 @@ export default function App() {
     startKakaoNavigationWithMode('auto')
   }
 
-  const handleParkingComplete = () => {
-    void closeNavNotification()
-    stopAllVoice()
-    stopAllVoice()
-    setFurMode('idle')
-    setFeedbackOverrideLot(null)
-    if (currentLot) {
-      const pending = readPendingRoute()
-      if (pending && pending.lotId === currentLot.id) {
-        writePendingRoute({ ...pending, asked: true })
-      }
-    }
-    setScreen('satisfaction')
-  }
-
   const handleFeedbackGood = () => {
     const targetId = feedbackOverrideLot?.id ?? currentLot?.id
     if (targetId) {
@@ -1992,6 +2054,7 @@ export default function App() {
                     stopAllVoice()
                     setFurMode('idle')
                   } else {
+                    vlog('마이크 버튼 누름')
                     startVoiceListen(retryPrompt ? 'retry' : 'initial')
                   }
                 }}
@@ -2079,6 +2142,7 @@ export default function App() {
                 className="btn-primary"
                 onClick={(e) => {
                   e.stopPropagation()
+                  vlog('마이크 버튼 누름')
                   startVoiceListen('initial')
                 }}
               >
@@ -2267,6 +2331,7 @@ export default function App() {
                 className={`voice-prompt-btn ${highlightMic ? 'pulse-highlight' : ''}`}
                 onClick={(e) => {
                   e.stopPropagation()
+                  vlog('마이크 버튼 누름')
                   setHighlightMic(false)
                   startVoiceListen('followup')
                 }}
@@ -2434,8 +2499,11 @@ export default function App() {
                 <div className="map-sheet-actions__row">
                   <button
                     type="button"
-                    className="btn-primary map-sheet-btn-nav"
-                    onClick={handleStartKakaoNavi}
+                    className={`btn-primary map-sheet-btn-nav ${highlightNaviBtn ? 'pulse-highlight' : ''}`}
+                    onClick={() => {
+                      setHighlightNaviBtn(false)
+                      handleStartKakaoNavi()
+                    }}
                   >
                     <NavArrowIcon size={20} />
                     <span>길안내 시작</span>
@@ -2447,6 +2515,7 @@ export default function App() {
                     title="마이크 누르고 말하기"
                     onClick={(e) => {
                       e.stopPropagation()
+                      vlog('마이크 버튼 누름')
                       setHighlightMic(false)
                       startVoiceListen('followup')
                     }}
@@ -2749,41 +2818,43 @@ export default function App() {
                   )}
                 </div>
 
-                {/* AI 모델 켜기/끄기 토글 */}
-                <div className="setting-block">
-                  <div className="setting-block__row" style={{ alignItems: 'center' }}>
-                    <div>
-                      <span className="setting-block__label" style={{ display: 'block' }}>
-                        AI 모델 사용
-                      </span>
-                      <span style={{ fontSize: 12, opacity: 0.65 }}>
-                        끄면 정규식 규칙 추출기만 사용합니다 (비교 시연용)
-                      </span>
+                {/* AI 모델 켜기/끄기 토글 (개발자 모드 전용) */}
+                {devMode && (
+                  <div className="setting-block">
+                    <div className="setting-block__row" style={{ alignItems: 'center' }}>
+                      <div>
+                        <span className="setting-block__label" style={{ display: 'block' }}>
+                          AI 모델 사용
+                        </span>
+                        <span style={{ fontSize: 12, opacity: 0.65 }}>
+                          끄면 정규식 규칙 추출기만 사용합니다 (비교 시연용)
+                        </span>
+                      </div>
+                    </div>
+                    <div className="segmented" role="group" aria-label="AI 모델 사용 여부" style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className={`segmented__btn ${!llmStats.disabled ? 'segmented__btn--active' : ''}`}
+                        onClick={() => {
+                          saveLlmStats({ disabled: false })
+                          setLlmStats(getLlmStats())
+                        }}
+                      >
+                        켜짐
+                      </button>
+                      <button
+                        type="button"
+                        className={`segmented__btn ${llmStats.disabled ? 'segmented__btn--active' : ''}`}
+                        onClick={() => {
+                          saveLlmStats({ disabled: true })
+                          setLlmStats(getLlmStats())
+                        }}
+                      >
+                        꺼짐
+                      </button>
                     </div>
                   </div>
-                  <div className="segmented" role="group" aria-label="AI 모델 사용 여부" style={{ marginTop: 8 }}>
-                    <button
-                      type="button"
-                      className={`segmented__btn ${!llmStats.disabled ? 'segmented__btn--active' : ''}`}
-                      onClick={() => {
-                        saveLlmStats({ disabled: false })
-                        setLlmStats(getLlmStats())
-                      }}
-                    >
-                      켜짐
-                    </button>
-                    <button
-                      type="button"
-                      className={`segmented__btn ${llmStats.disabled ? 'segmented__btn--active' : ''}`}
-                      onClick={() => {
-                        saveLlmStats({ disabled: true })
-                        setLlmStats(getLlmStats())
-                      }}
-                    >
-                      꺼짐
-                    </button>
-                  </div>
-                </div>
+                )}
               </div>
             </section>
 

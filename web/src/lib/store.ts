@@ -254,21 +254,31 @@ export function saveRecentQueryLog(log: RecentQueryLog): void {
   }
 }
 
-/** 개발자 모드 활성화 여부 확인 (?dev=1 / ?dev=0 주소창 파라미터 처리 포함). */
+if (typeof window !== 'undefined') {
+  try {
+    // 개발자 모드는 localStorage에 저장하지 않는다 (이전 잔여 값 청소)
+    localStorage.removeItem(KEY.devMode)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 개발자 모드 활성화 여부 확인 (?dev=1 / ?dev=0 주소창 파라미터 처리 포함). sessionStorage만 사용 */
 export function getDevMode(): boolean {
   if (typeof window !== 'undefined') {
     try {
+      localStorage.removeItem(KEY.devMode)
       const sp = new URLSearchParams(window.location.search)
       const devParam = sp.get('dev')
       if (devParam === '1') {
-        localStorage.setItem(KEY.devMode, 'true')
+        sessionStorage.setItem(KEY.devMode, 'true')
         return true
       }
       if (devParam === '0') {
-        localStorage.setItem(KEY.devMode, 'false')
+        sessionStorage.setItem(KEY.devMode, 'false')
         return false
       }
-      return localStorage.getItem(KEY.devMode) === 'true'
+      return sessionStorage.getItem(KEY.devMode) === 'true'
     } catch {
       return false
     }
@@ -278,7 +288,8 @@ export function getDevMode(): boolean {
 
 export function setDevMode(active: boolean): void {
   try {
-    localStorage.setItem(KEY.devMode, active ? 'true' : 'false')
+    localStorage.removeItem(KEY.devMode)
+    sessionStorage.setItem(KEY.devMode, active ? 'true' : 'false')
   } catch {
     /* ignore */
   }

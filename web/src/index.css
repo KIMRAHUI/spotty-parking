@@ -1518,19 +1518,26 @@ html.dark .spec-cell + .spec-cell {
 }
 
 .map-sheet-btn-done {
-  background: transparent;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 14px;
   border: none;
+  background-color: var(--card);
   color: var(--subtext);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  padding: 6px 12px;
-  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  text-decoration: underline;
-  border-radius: 8px;
-  transition: color 0.15s ease;
+  text-decoration: none;
+  box-shadow: var(--shadow-floating);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
 }
 .map-sheet-btn-done:active {
+  box-shadow: var(--shadow-inset);
+  transform: scale(0.98);
   color: var(--text);
 }
 

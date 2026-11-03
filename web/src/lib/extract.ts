@@ -207,7 +207,7 @@ export type FollowUp =
   | { kind: 'availability'; index: number | null }
   | { kind: 'decline' }
 
-const ORDINALS: [RegExp, number][] = [
+export const ORDINALS: [RegExp, number][] = [
   [/첫\s*번째|1\s*번|일\s*번/, 0],
   [/두\s*번째|2\s*번|이\s*번(?!에)/, 1],
   [/세\s*번째|3\s*번|삼\s*번/, 2],

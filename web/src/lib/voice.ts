@@ -28,7 +28,7 @@ export function vlog(msg: string): void {
   const d = new Date()
   const t = `${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(Math.floor(d.getMilliseconds() / 100))}`
   voiceLogLines.push(`${t} ${msg}`)
-  if (voiceLogLines.length > 12) voiceLogLines.shift()
+  if (voiceLogLines.length > 20) voiceLogLines.shift()
 }
 export function getVoiceLog(): string[] {
   return voiceLogLines.slice()
@@ -36,6 +36,12 @@ export function getVoiceLog(): string[] {
 let lastRecEndAt = 0
 const MIC_RELEASE_GAP_MS = 350
 const MIC_RELEASE_MAX_WAIT_MS = 1500
+
+// 아이폰은 말하기(speechSynthesis)가 막 끝났거나 끊긴 직후 음성 인식을 켜면 소리를 주지 않는다.
+// 말하기가 끝났거나 끊긴 시각을 기억해 두고, 최소 400ms(최대 1초) 지난 뒤에 rec.start() 한다.
+let lastSpeakEndAt = 0
+const SPEAK_RELEASE_GAP_MS = 400
+const SPEAK_RELEASE_MAX_WAIT_MS = 1000
 
 /** 한 번 말하면 끝나는 턴제 인식. 반환값으로 중지할 수 있다. */
 export function listen(h: ListenHandlers): () => void {
@@ -45,82 +51,138 @@ export function listen(h: ListenHandlers): () => void {
     h.onError('not-supported')
     return () => {}
   }
-  const rec: Rec = new Ctor()
-  rec.lang = 'ko-KR'
-  rec.interimResults = true
-  rec.continuous = false
-  rec.maxAlternatives = 1
-  let finalSent = false
 
-  rec.onstart = () => {
-    console.log('[STT] recognition 시작됨 (onstart)')
-    vlog('듣기 켜짐')
-  }
-
-  rec.onaudiostart = () => {
-    console.log('[STT] 오디오 입력 감지 시작 (onaudiostart)')
-  }
-
-  rec.onsoundstart = () => {
-    vlog('소리 감지')
-    h.onSpeechStart?.()
-  }
-
-  rec.onspeechstart = () => {
-    console.log('[STT] 음성 발화 감지됨 (onspeechstart)')
-    vlog('말소리 감지')
-    h.onSpeechStart?.()
-  }
-
-  rec.onresult = (e: any) => {
-    let interim = ''
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i]
-      if (r.isFinal && !finalSent) {
-        finalSent = true
-        console.log('[STT] onFinal 수신:', r[0].transcript)
-        vlog(`인식: ${r[0].transcript}`)
-        h.onFinal(normalizeTranscript(r[0].transcript.trim()))
-      } else interim += r[0].transcript
+  // listen() 시작 전에 말하기가 진행 중이거나 대기 중이면 끊고 시각 기록
+  if (typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending)) {
+    try {
+      speechSynthesis.cancel()
+    } catch {
+      /* ignore */
     }
-    if (interim) h.onInterim(normalizeTranscript(interim.trim()))
+    lastSpeakEndAt = Date.now()
+    vlog('말하기 끊음')
   }
 
-  rec.onerror = (e: any) => {
-    const code = e.error ?? 'unknown'
-    console.warn('[STT] recognition 오류 발생 (onerror):', code, e)
-    vlog(`듣기 오류: ${code}`)
-    h.onError(code)
+  let stopped = false
+  let waitTimer: ReturnType<typeof setTimeout> | null = null
+  let rec: Rec = null
+
+  const cleanup = () => {
+    stopped = true
+    if (waitTimer) {
+      clearTimeout(waitTimer)
+      waitTimer = null
+    }
+    if (rec) {
+      try {
+        rec.abort()
+      } catch {
+        /* already stopped */
+      }
+    }
   }
 
-  rec.onend = () => {
-    console.log('[STT] recognition 종료됨 (onend)')
-    vlog('듣기 꺼짐')
-    if (activeRec === rec) activeRec = null
-    lastRecEndAt = Date.now()
-    h.onEnd()
+  const startReqAt = Date.now()
+  vlog('듣기 요청')
+
+  const proceedStart = () => {
+    waitTimer = null
+    if (stopped) return
+
+    const waited = Date.now() - startReqAt
+    const sinceSpeak = Date.now() - lastSpeakEndAt
+
+    // 최소 400ms 지날 때까지 대기 (최대 1초)
+    if (sinceSpeak < SPEAK_RELEASE_GAP_MS && waited < SPEAK_RELEASE_MAX_WAIT_MS) {
+      waitTimer = setTimeout(proceedStart, 50)
+      return
+    }
+
+    if (waited > 0) {
+      console.log(`[STT] 말하기 끊고 ${waited}ms 뒤 듣기 시작`)
+      vlog(`${waited}ms 뒤 듣기 시작`)
+    } else {
+      vlog('듣기 시작')
+    }
+
+    rec = new Ctor()
+    rec.lang = 'ko-KR'
+    rec.interimResults = true
+    rec.continuous = false
+    rec.maxAlternatives = 1
+    let finalSent = false
+
+    rec.onstart = () => {
+      console.log('[STT] recognition 시작됨 (onstart)')
+      vlog('듣기 켜짐')
+    }
+
+    rec.onaudiostart = () => {
+      console.log('[STT] 오디오 입력 감지 시작 (onaudiostart)')
+    }
+
+    rec.onsoundstart = () => {
+      vlog('소리 감지')
+      h.onSpeechStart?.()
+    }
+
+    rec.onspeechstart = () => {
+      console.log('[STT] 음성 발화 감지됨 (onspeechstart)')
+      vlog('말소리 감지')
+      h.onSpeechStart?.()
+    }
+
+    rec.onresult = (e: any) => {
+      let interim = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i]
+        if (r.isFinal && !finalSent) {
+          finalSent = true
+          console.log('[STT] onFinal 수신:', r[0].transcript)
+          vlog(`인식: ${r[0].transcript}`)
+          h.onFinal(normalizeTranscript(r[0].transcript.trim()))
+        } else interim += r[0].transcript
+      }
+      if (interim) h.onInterim(normalizeTranscript(interim.trim()))
+    }
+
+    rec.onerror = (e: any) => {
+      const code = e.error ?? 'unknown'
+      console.warn('[STT] recognition 오류 발생 (onerror):', code, e)
+      vlog(`듣기 오류: ${code}`)
+      h.onError(code)
+    }
+
+    rec.onend = () => {
+      console.log('[STT] recognition 종료됨 (onend)')
+      vlog('듣기 꺼짐')
+      if (activeRec === rec) activeRec = null
+      lastRecEndAt = Date.now()
+      h.onEnd()
+    }
+
+    try {
+      console.log('[STT] rec.start() 호출')
+      activeRec = rec
+      rec.start()
+    } catch (err: unknown) {
+      const errStr = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+      console.warn('[STT] rec.start() 동기 예외 발생 (iOS 사용자 터치 제스처 필요):', errStr)
+      if (activeRec === rec) activeRec = null
+      vlog(`듣기 시작 실패: ${errStr}`)
+      h.onError('not-allowed')
+    }
   }
 
-  try {
-    console.log('[STT] rec.start() 호출')
-    activeRec = rec
-    rec.start()
-  } catch (err: unknown) {
-    const errStr = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
-    console.warn('[STT] rec.start() 동기 예외 발생 (iOS 사용자 터치 제스처 필요):', errStr)
-    if (activeRec === rec) activeRec = null
-    vlog(`듣기 시작 실패: ${errStr}`)
-    h.onError('not-allowed')
+  const sinceSpeak = Date.now() - lastSpeakEndAt
+  if (sinceSpeak < SPEAK_RELEASE_GAP_MS) {
+    waitTimer = setTimeout(proceedStart, Math.max(0, SPEAK_RELEASE_GAP_MS - sinceSpeak))
+  } else {
+    proceedStart()
   }
 
   // 멈출 때는 abort: stop 은 남은 소리를 마저 처리하느라 마이크를 늦게 놓아 바로 이어지는 음성 안내를 막는다
-  return () => {
-    try {
-      rec.abort()
-    } catch {
-      /* already stopped */
-    }
-  }
+  return cleanup
 }
 
 /** 마이크 소리 크기 0~1. 안드로이드에서 음성 인식과 마이크를 다투면 실패할 수 있어, 실패해도 조용히 넘어간다. */
@@ -224,10 +286,12 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
     if (v) u.voice = v
     u.onboundary = () => opts.onPulse()
     u.onend = () => {
+      lastSpeakEndAt = Date.now()
       vlog('말하기 끝')
       finish()
     }
     u.onerror = (e) => {
+      lastSpeakEndAt = Date.now()
       console.warn('[TTS] 말하기 오류:', (e as SpeechSynthesisErrorEvent).error)
       vlog(`말하기 오류: ${(e as SpeechSynthesisErrorEvent).error}`)
       finish()
@@ -248,6 +312,7 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
         return
       }
       console.log('[TTS] onend 없이 안전장치로 종료')
+      lastSpeakEndAt = Date.now()
       vlog('말하기 안전장치 종료')
       finish()
     }
@@ -288,7 +353,15 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
     stopped = true
     if (waitTimer) clearTimeout(waitTimer)
     if (guard) clearTimeout(guard)
-    speechSynthesis.cancel()
+    if (typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending)) {
+      try {
+        speechSynthesis.cancel()
+      } catch {
+        /* ignore */
+      }
+      lastSpeakEndAt = Date.now()
+      vlog('말하기 끊음')
+    }
     finish()
   }
 }
