@@ -40,8 +40,6 @@ const MIC_RELEASE_MAX_WAIT_MS = 1500
 // 아이폰은 말하기(speechSynthesis)가 막 끝났거나 끊긴 직후 음성 인식을 켜면 소리를 주지 않는다.
 // 말하기가 끝났거나 끊긴 시각을 기억해 두고, 최소 400ms(최대 1초) 지난 뒤에 rec.start() 한다.
 let lastSpeakEndAt = 0
-const SPEAK_RELEASE_GAP_MS = 400
-const SPEAK_RELEASE_MAX_WAIT_MS = 1000
 
 /** 한 번 말하면 끝나는 턴제 인식. 반환값으로 중지할 수 있다. */
 export function listen(h: ListenHandlers): () => void {
@@ -90,20 +88,9 @@ export function listen(h: ListenHandlers): () => void {
     if (stopped) return
 
     const waited = Date.now() - startReqAt
+    // 진단용: 말하기가 끝나거나 끊긴 지 얼마 만에 듣기를 시작했는지 기록 (?dev=1 화면)
     const sinceSpeak = Date.now() - lastSpeakEndAt
-
-    // 최소 400ms 지날 때까지 대기 (최대 1초)
-    if (sinceSpeak < SPEAK_RELEASE_GAP_MS && waited < SPEAK_RELEASE_MAX_WAIT_MS) {
-      waitTimer = setTimeout(proceedStart, 50)
-      return
-    }
-
-    if (waited > 0) {
-      console.log(`[STT] 말하기 끊고 ${waited}ms 뒤 듣기 시작`)
-      vlog(`${waited}ms 뒤 듣기 시작`)
-    } else {
-      vlog('듣기 시작')
-    }
+    vlog(`듣기 시작 (대기 ${waited}ms, 말하기 끝난 지 ${sinceSpeak < 60000 ? `${sinceSpeak}ms` : '오래전'})`)
 
     rec = new Ctor()
     rec.lang = 'ko-KR'
@@ -174,12 +161,9 @@ export function listen(h: ListenHandlers): () => void {
     }
   }
 
-  const sinceSpeak = Date.now() - lastSpeakEndAt
-  if (sinceSpeak < SPEAK_RELEASE_GAP_MS) {
-    waitTimer = setTimeout(proceedStart, Math.max(0, SPEAK_RELEASE_GAP_MS - sinceSpeak))
-  } else {
-    proceedStart()
-  }
+  // 기다리지 않고 바로 시작한다. 아이폰 사파리는 사용자가 마이크를 "누른 그 순간"에 시작한 인식에만 마이크를 내준다.
+  // (예전에는 말하기를 끊고 0.4초 뒤 setTimeout 으로 시작했는데, 그러면 상단 주황 불이 켜지지 않고 인식이 안 됐다 — 11/03 아이폰 확인)
+  proceedStart()
 
   // 멈출 때는 abort: stop 은 남은 소리를 마저 처리하느라 마이크를 늦게 놓아 바로 이어지는 음성 안내를 막는다
   return cleanup

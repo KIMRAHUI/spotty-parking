@@ -1455,11 +1455,16 @@ export default function App() {
   // 인식이 끝났을 때 불리는 함수를 항상 최신으로 맞춘다 (검색 결과·현재 화면을 알고 있어야 "1번으로 안내해줘"를 알아듣는다)
   useEffect(() => {
     handleUtteranceRef.current = handleUserUtterance
-    if (typeof window !== 'undefined') {
-      ;(window as any).__spotty_utterance = (text: string, ctx: ListenContext = 'followup') =>
-        handleUserUtterance(text, ctx)
+    // 자동 테스트(Playwright)용 입구: 개발 서버·미리보기(import.meta.env.DEV) 또는 개발자 모드에서만 연다
+    if (typeof window !== 'undefined' && (import.meta.env.DEV || devMode)) {
+      ;(window as unknown as { __spotty_utterance?: (text: string, ctx?: ListenContext) => void }).__spotty_utterance = (
+        text: string,
+        ctx: ListenContext = 'followup',
+      ) => {
+        void handleUserUtterance(text, ctx)
+      }
     }
-  }, [handleUserUtterance])
+  }, [handleUserUtterance, devMode])
 
   // 데모 시나리오용 초기 데이터 보장 (결과/지도/만족도 탭을 바로 열었을 때도 빈 화면이 되지 않도록)
   const ensureSearchResultLoaded = useCallback(async () => {
@@ -2018,11 +2023,6 @@ export default function App() {
                   <h2 className="home-status-title">
                     {furMode === 'listening' ? '듣고 있어요…' : '어디 근처 주차장을 찾을까요?'}
                   </h2>
-                  {furMode !== 'listening' && !transcript && (
-                    <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--subtext)' }}>
-                      말하면 빈자리를 찾아주는 털공, Spotty
-                    </p>
-                  )}
 
                   <p
                     className={`home-transcript ${
@@ -2062,13 +2062,6 @@ export default function App() {
                 <MicIcon size={34} />
               </button>
 
-              <button
-                type="button"
-                className="home-sub-action"
-                onClick={() => handleOpenTextSheet(retryPrompt ? 'retry' : 'initial')}
-              >
-                음성 인식이 안 될 때 글자로 입력하기
-              </button>
             </div>
           </div>
         )}
@@ -2523,13 +2516,16 @@ export default function App() {
                     <MicIcon size={22} />
                   </button>
                 </div>
-                <button
-                  type="button"
-                  className="map-sheet-btn-done"
-                  onClick={handleParkingComplete}
-                >
-                  주차 완료
-                </button>
+                {/* 주차 완료는 이 주차장으로 길안내를 시작한 뒤에만 보인다 (길안내 전에는 필요 없음) */}
+                {readPendingRoute()?.lotId === currentLot.id && (
+                  <button
+                    type="button"
+                    className="map-sheet-btn-done"
+                    onClick={handleParkingComplete}
+                  >
+                    주차 완료
+                  </button>
+                )}
               </div>
             </section>
             )}
@@ -2703,13 +2699,11 @@ export default function App() {
                 <h2 id="ai-model-heading" className="settings-section__title">
                   AI 모델
                 </h2>
-                <span className="settings-section__count" style={{ fontSize: 13 }}>
-                  {llmStatus.ready
-                    ? (devMode ? `준비됨 · ${llmStatus.backend === 'webgpu' ? 'WebGPU' : 'CPU(WASM)'}` : '준비됨')
-                    : llmStatus.loading
-                      ? `받는 중 ${llmStatus.progress}%`
-                      : '기본 모드'}
-                </span>
+                {devMode && llmStatus.ready && (
+                  <span className="settings-section__count" style={{ fontSize: 13 }}>
+                    {llmStatus.backend === 'webgpu' ? 'WebGPU' : 'CPU(WASM)'}
+                  </span>
+                )}
               </div>
 
               <div className="settings-group">
@@ -2723,7 +2717,9 @@ export default function App() {
                       {llmStatus.ready
                         ? '준비됨'
                         : llmStatus.loading
-                          ? `받는 중 ${llmStatus.progress}%`
+                          ? llmStatus.progress >= 100
+                            ? '불러오는 중…'
+                            : `받는 중 ${llmStatus.progress}%`
                           : '기본 모드'}
                     </span>
                   </div>
@@ -2796,7 +2792,9 @@ export default function App() {
                       }}
                     >
                       {llmStatus.loading
-                        ? `AI 모델 받는 중… (${llmStatus.progress}%)`
+                        ? llmStatus.progress >= 100
+                          ? 'AI 모델 불러오는 중…'
+                          : `AI 모델 받는 중… (${llmStatus.progress}%)`
                         : 'AI 모델 받기 (약 300MB, 와이파이 권장)'}
                     </button>
                   )}
@@ -3433,7 +3431,7 @@ export default function App() {
             ) : llmStatus.loading ? (
               <div className="model-update-content">
                 <p className="model-update-progress tabular">
-                  받는 중 {llmStatus.progress}%
+                  {llmStatus.progress >= 100 ? '불러오는 중…' : `받는 중 ${llmStatus.progress}%`}
                 </p>
                 <div className="progress-bar-wrap">
                   <div
