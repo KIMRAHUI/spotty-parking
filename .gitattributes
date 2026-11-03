@@ -9,3 +9,4 @@
 *.wasm binary
 *.onnx binary
 *.zip binary
+*.gif binary
