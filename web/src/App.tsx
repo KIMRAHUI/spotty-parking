@@ -206,6 +206,66 @@ function basicInfoOnly(lot: { isNearbyKakao?: boolean; feeUnknown?: boolean }): 
   return Boolean(lot.isNearbyKakao || lot.feeUnknown)
 }
 
+type LotQuestionKind = 'fee' | 'space' | 'hours' | 'distance' | 'address'
+
+/**
+ * 결과·지도 화면에서 번호를 고르기 전에 묻는 질문("요금 얼마야?", "몇 자리 남았어?", "몇 시까지 해?")을 알아본다.
+ * 새로 찾아 달라는 말(찾아/검색/근처/다른)이 섞이면 질문이 아니라 새 검색으로 본다.
+ */
+function detectLotQuestion(text: string): LotQuestionKind[] {
+  if (/찾아|검색|근처|주변|다른\s*(데|곳|주차장)|딴\s*(데|곳)/.test(text)) return []
+  const kinds: LotQuestionKind[] = []
+  if (/요금|얼마(?!나)|주차비|가격|비용|무료/.test(text)) kinds.push('fee')   // '얼마나 멀어'는 요금이 아님
+  if (/몇\s*(대|자리|면)|빈\s*자리|자리\s*(있|남|없)|남은\s*자리|만차|여유/.test(text)) kinds.push('space')
+  if (/몇\s*시|운영\s*시간|영업|24\s*시간|열려|열었|문\s*닫|언제까지|지금\s*(해|하|돼|되)/.test(text)) kinds.push('hours')
+  if (/거리|얼마나\s*(멀|걸|가)|멀어|멀지|가까워|몇\s*(미터|키로|분\s*걸)/.test(text)) kinds.push('distance')
+  if (/주소|어디\s*(야|에\s*있|있어)|위치/.test(text)) kinds.push('address')
+  return kinds
+}
+
+function spokenHours(lot: RankedLot): string {
+  if (lot.open24h) return '24시간 운영해요'
+  if (lot.isNearbyKakao || !lot.openTime || !lot.closeTime || (lot.openTime === '0000' && lot.closeTime === '0000')) {
+    return '운영시간 정보가 없어요'
+  }
+  const hm = (t: string) => {
+    const h = Number(t.slice(0, 2))
+    const m = Number(t.slice(2, 4))
+    return m ? `${h}시 ${m}분` : `${h}시`
+  }
+  return `${lot.openNow ? '지금 운영 중이고' : '지금은 운영 시간이 아니고'} ${hm(lot.openTime)}부터 ${hm(lot.closeTime)}까지예요`
+}
+
+/** 질문 종류마다 한 주차장에 대한 짧은 답 */
+function answerLotQuestion(lot: RankedLot, kinds: LotQuestionKind[]): string {
+  const parts: string[] = []
+  for (const k of kinds) {
+    if (k === 'fee') {
+      if (lot.feeUnknown) {
+        parts.push('요금 정보가 없어요')
+      } else {
+        const fee = feePerHourText(lot.feePerHour, false, lot.freeBaseMinutes)
+        const code = fee.charCodeAt(fee.length - 1) - 0xac00
+        parts.push(`${fee}${code >= 0 && code < 11172 && code % 28 !== 0 ? '이에요' : '예요'}`)   // 원이에요 / 무료예요
+      }
+    } else if (k === 'space') {
+      if (lot.realtimeFresh && lot.realtime) {
+        const { h, m } = formatTimeHHMM(lot.realtime.updatedAt)
+        parts.push(`${h}시 ${m}분 기준 ${lot.realtime.available}면 비어 있어요`)
+      } else {
+        parts.push('실시간 빈자리 정보가 없어요')
+      }
+    } else if (k === 'hours') {
+      parts.push(spokenHours(lot))
+    } else if (k === 'distance') {
+      parts.push(`${formatDistanceSpoken(lot.distanceM)} 거리예요`)
+    } else if (k === 'address') {
+      parts.push(lot.address ? `${lot.address}에 있어요` : '주소 정보가 없어요')
+    }
+  }
+  return parts.join(', ')
+}
+
 function formatOperatingStatus(lot: RankedLot): string {
   if (lot.open24h) return '24시간 운영'
   if (
@@ -366,6 +426,7 @@ export default function App() {
   // 테스트용: 폰에서 최신 빌드인지, 음성이 어느 단계에서 끊기는지 화면 맨 아래에 작게 표시 (테스트 후 제거)
   const [debugLine, setDebugLine] = useState('')
   const [voiceLogView, setVoiceLogView] = useState<string[]>([])
+  const devTapRef = useRef<number[]>([])
   // 개발자 모드에서만 음성 이벤트 기록을 0.5초마다 화면에 반영
   useEffect(() => {
     if (!devMode) return
@@ -689,13 +750,15 @@ export default function App() {
         onEnd: () => {
           window.clearTimeout(timer)
           setFurLevel(0)
+          if (stopSpeakRef.current === stopper) stopSpeakRef.current = null   // 끝났으면 "말하는 중" 표시도 지운다
           finish()
         },
       })
-      stopSpeakRef.current = () => {
+      const stopper = () => {
         finish()
         stopFn()
       }
+      stopSpeakRef.current = stopper
     })
   }, [settings.voiceRate, stopListeningForSpeech])
 
@@ -880,6 +943,31 @@ export default function App() {
     [clearFollowupSilenceTimer, clearRetrySilenceTimer, ensureFirstInteraction, openSatisfactionForPending, stopAllVoice],
   )
 
+  /**
+   * 마이크 버튼을 사람이 눌렀을 때.
+   * 털공이 말하는 도중이면 듣기를 시작하지 않고 말만 멈춘다. 아이폰은 음성을 끊은 그 터치로 시작한 인식에는
+   * 마이크를 내주지 않아(상단 주황 불이 안 켜짐) "1번으로 안내해줘"가 묻혔다 — 바로 시작·0.4초 뒤 시작 둘 다 실패(11/02~03).
+   * 말이 끝난 뒤의 터치는 항상 됐으므로, 한 번 더 누르게 한다.
+   */
+  const handleMicTap = useCallback(
+    (ctx: ListenContext) => {
+      const ttsBusy =
+        stopSpeakRef.current !== null ||
+        (typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending))
+      vlog(`마이크 버튼 누름 (${ttsBusy ? '말하는 중 → 말만 멈춤' : '듣기 시작'})`)
+      if (ttsBusy) {
+        stopAllVoice()
+        setFurMode('idle')
+        setHighlightMic(true)
+        showToast('말을 멈췄어요. 다시 눌러 말씀해 주세요')
+        return
+      }
+      setHighlightMic(false)
+      void startVoiceListen(ctx)
+    },
+    [showToast, startVoiceListen, stopAllVoice],
+  )
+
   const startRetryFlow = useCallback(
     (pending: PendingRoute) => {
       clearRetrySilenceTimer()
@@ -996,44 +1084,27 @@ export default function App() {
         return
       }
 
+      // 결과 안내는 짧게: 길면 사용자가 말이 끝나기 전에 마이크를 누르게 되고,
+      // 아이폰은 털공 음성을 끊은 그 터치로는 마이크를 내주지 않는다 (11/03 아이폰 확인). 자세한 건 화면에.
       const speechParts: string[] = []
       if (res.geocoded) {
-        // 같은 이름이 여러 도시에 있을 수 있어 어디 기준인지 먼저 말한다
-        speechParts.push(`${res.center.label} 기준으로 찾았어요. 다른 지역이면 대구 동성로처럼 지역 이름과 같이 말씀해 주세요.`)
+        speechParts.push(`${res.center.label} 기준이에요.`)
       }
-      if (res.isOutsideSeoul) {
-        speechParts.push('서울 밖이라 요금·운영시간 정보는 없어요.')
-      }
-
       if (q.place_name) {
-        speechParts.push(`${q.place_name} 자체 주차 여부는 확인할 수 없어요. 대신 근처 공영주차장을 찾아봤어요.`)
+        speechParts.push('가게 주차는 확인이 안 돼서 근처 주차장을 찾았어요.')
       }
-
-      const favLot = res.lots.find((l) => l.favorite)
-      if (favLot) {
-        speechParts.push(`지난번 만족하셨던 ${favLot.name}이 있어요.`)
-      }
-
       const first = res.lots[0]
-      const feeSummary = first.feeUnknown
-        ? ''
-        : feePerHourText(first.feePerHour, false, first.freeBaseMinutes)
-      if (res.isOutsideSeoul || first.feeUnknown) {
-        speechParts.push(
-          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistanceSpoken(first.distanceM)}예요.`,
-        )
-      } else {
-        speechParts.push(
-          `${res.center.label} 근처 주차장 ${res.lots.length}곳을 찾았어요. 가장 가까운 곳은 ${first.name}, ${formatDistanceSpoken(first.distanceM)}, ${feeSummary}이에요.`,
-        )
-      }
-
+      const feeSummary =
+        res.isOutsideSeoul || first.feeUnknown ? '' : `, ${feePerHourText(first.feePerHour, false, first.freeBaseMinutes)}`
+      // "미터예요" / "원이에요" — 끝 글자에 받침이 있으면 '이에요', 없으면 '예요'
+      const tail = feeSummary || formatDistanceSpoken(first.distanceM)
+      const lastCode = tail.charCodeAt(tail.length - 1) - 0xac00
+      const ending = lastCode >= 0 && lastCode < 11172 && lastCode % 28 !== 0 ? '이에요' : '예요'
+      speechParts.push(
+        `${res.lots.length}곳 찾았어요. 1번 ${first.name}, ${formatDistanceSpoken(first.distanceM)}${feeSummary}${ending}.`,
+      )
       const hasAnyRealtime = res.lots.some((l) => l.realtimeFresh && l.realtime !== null)
-      if (hasAnyRealtime) {
-        speechParts.push('빈자리 알려드릴까요, 아니면 몇 번으로 안내할까요? 마이크를 누르고 말씀해 주세요.')
-      } else {
-        speechParts.push('몇 번으로 안내할까요? 마이크를 누르고 말씀해 주세요.')
-      }
+      speechParts.push(hasAnyRealtime ? '빈자리나 번호를 말씀해 주세요.' : '몇 번으로 갈까요?')
 
       const fullSpeech = speechParts.join(' ')
       setScreen('results')
@@ -1086,6 +1157,9 @@ export default function App() {
       clearRetrySilenceTimer()
       stopAllVoice()
       setTranscript(text)
+      vlog(
+        `받음 "${text.slice(0, 12)}" ${ctx}/${screenRef.current} 복귀카드:${retryPromptRef.current ? 'O' : 'X'} 길안내중:${isNavigatingRef.current ? 'O' : 'X'} 결과:${searchResultRef.current?.lots.length ?? 0}곳`,
+      )
 
       // 카카오내비 또는 주행 안내 중: 도착 또는 "다른 주차장 찾는 뉘앙스" 발화 감지
       if (ctx === 'navigating') {
@@ -1206,6 +1280,35 @@ export default function App() {
         follow,
       })
 
+      // 번호를 고르기 전의 질문 ("요금 얼마야?", "몇 자리 남았어?", "2번 몇 시까지 해?") — 결과·지도 화면 공통
+      if ((currentScreen === 'results' || currentScreen === 'map') && activeSearchResult && activeSearchResult.lots.length > 0) {
+        const kinds = detectLotQuestion(text)
+        const wantsNav = /안내|가자|가줘|출발|길\s*찾/.test(text)
+        if (kinds.length > 0 && !wantsNav) {
+          const lots = activeSearchResult.lots.slice(0, 3)
+          let idx: number | null = null
+          for (const [re, i] of ORDINALS) {
+            if (re.test(text)) {
+              idx = i
+              break
+            }
+          }
+          if (idx === null && currentScreen === 'map') idx = selectedLotIndexRef.current   // 지도에서는 지금 보고 있는 곳
+          let msg: string
+          if (idx !== null && lots[idx]) {
+            msg = `${idx + 1}번은 ${answerLotQuestion(lots[idx], kinds)}.`
+          } else {
+            msg = lots.map((lot, i) => `${i + 1}번은 ${answerLotQuestion(lot, kinds)}`).join('. ') + '.'
+          }
+          msg += currentScreen === 'map' ? ' 아래 길안내 시작을 누르면 안내해 드려요.' : ' 몇 번으로 갈까요?'
+          vlog(`해석 ${currentScreen}/질문 ${kinds.join(',')}${idx !== null ? ` ${idx + 1}번` : ''}`)
+          speakMessage(msg, () => {
+            setHighlightMic(true)
+          })
+          return
+        }
+      }
+
       // 지도 화면 전용 분기 (번호 선택, 길안내 시작 유도, 목록 복귀, 주차 완료)
       if (currentScreen === 'map' && activeSearchResult && activeSearchResult.lots.length > 0) {
         // 1. 주차했어 / 도착했어
@@ -1301,7 +1404,7 @@ export default function App() {
               }
               return `${lot.name}은 실시간 빈자리 안내가 지원되지 않는 곳이에요`
             })
-            const msg = parts.join('. ') + '. 어디로 안내해 드릴까요? 마이크를 누르고 말씀해 주세요.'
+            const msg = parts.join('. ') + '. 몇 번으로 갈까요?'
             setScreen('results')
             speakMessage(msg, () => {
               setHighlightMic(true)
@@ -1362,7 +1465,7 @@ export default function App() {
           setPendingAreaSearch(routeRes.place)
           setScreen('thinking')
           setStatusMessage(`${routeRes.place} 저장 주차장 없음`)
-          speakMessage(`${routeRes.spokenText} 마이크를 누르고 말씀해 주세요.`, () => {
+          speakMessage(routeRes.spokenText, () => {
             setHighlightMic(true)
           })
           return
@@ -1372,7 +1475,7 @@ export default function App() {
           setSearchResult(routeRes.searchResult)
           setSelectedLotIndex(0)
           setScreen('results')
-          speakMessage(`${routeRes.spokenText} 마이크를 누르고 말씀해 주세요.`, () => {
+          speakMessage(routeRes.spokenText, () => {
             setHighlightMic(true)
           })
           return
@@ -1922,7 +2025,25 @@ export default function App() {
               <ArrowBackIcon />
             </button>
           )}
-          <h1 className="app-header__title">
+          <h1
+            className="app-header__title"
+            onClick={() => {
+              // 숨은 스위치: 설정 화면 제목을 2초 안에 5번 누르면 개발자 모드 켜기/끄기
+              // (홈 화면 앱은 주소에 ?dev=1 을 붙일 수 없어서 진단 기록을 보려면 이 방법이 필요)
+              if (screen !== 'settings') return
+              const now = Date.now()
+              const taps = devTapRef.current.filter((t) => now - t < 2000)
+              taps.push(now)
+              devTapRef.current = taps
+              if (taps.length >= 5) {
+                devTapRef.current = []
+                const next = !devMode
+                setDevMode(next)
+                setDevModeState(next)
+                showToast(next ? '개발자 모드를 켰어요' : '개발자 모드를 껐어요')
+              }
+            }}
+          >
             {screen === 'results'
               ? '주차장 찾기'
               : screen === 'map'
@@ -2054,8 +2175,7 @@ export default function App() {
                     stopAllVoice()
                     setFurMode('idle')
                   } else {
-                    vlog('마이크 버튼 누름')
-                    startVoiceListen(retryPrompt ? 'retry' : 'initial')
+                    handleMicTap(retryPrompt ? 'retry' : 'initial')
                   }
                 }}
               >
@@ -2135,8 +2255,7 @@ export default function App() {
                 className="btn-primary"
                 onClick={(e) => {
                   e.stopPropagation()
-                  vlog('마이크 버튼 누름')
-                  startVoiceListen('initial')
+                  handleMicTap('initial')
                 }}
               >
                 <MicIcon size={20} />
@@ -2324,9 +2443,7 @@ export default function App() {
                 className={`voice-prompt-btn ${highlightMic ? 'pulse-highlight' : ''}`}
                 onClick={(e) => {
                   e.stopPropagation()
-                  vlog('마이크 버튼 누름')
-                  setHighlightMic(false)
-                  startVoiceListen('followup')
+                  handleMicTap('followup')
                 }}
               >
                 <MicIcon size={18} />
@@ -2508,9 +2625,7 @@ export default function App() {
                     title="마이크 누르고 말하기"
                     onClick={(e) => {
                       e.stopPropagation()
-                      vlog('마이크 버튼 누름')
-                      setHighlightMic(false)
-                      startVoiceListen('followup')
+                      handleMicTap('followup')
                     }}
                   >
                     <MicIcon size={22} />
@@ -2711,7 +2826,7 @@ export default function App() {
                 <div className="setting-block">
                   <div className="setting-block__row">
                     <span className="setting-block__label">
-                      {devMode ? 'Gemma-3-270m LoRA v2' : 'AI 모델'}
+                      {devMode ? 'Gemma-3-270m LoRA v2' : 'Spotty'}
                     </span>
                     <span className="setting-block__value" style={{ fontWeight: 600 }}>
                       {llmStatus.ready
