@@ -726,6 +726,10 @@ export default function App() {
     },
     [settings.voiceRate, stopListeningForSpeech],
   )
+  const speakMessageRef = useRef(speakMessage)
+  useEffect(() => {
+    speakMessageRef.current = speakMessage
+  }, [speakMessage])
 
   // AI 모델 추론 대기 중 사용자 대기 시간을 가려주는 짧은 음성 ("찾아볼게요")
   const speakWaitPhrase = useCallback((): Promise<void> => {
@@ -773,7 +777,7 @@ export default function App() {
   }, [furMode])
 
   const startVoiceListen = useCallback(
-    async (ctx: ListenContext, opts?: { silentPermissionError?: boolean; attempt?: number }) => {
+    async (ctx: ListenContext, opts?: { silentPermissionError?: boolean; attempt?: number; handsFree?: boolean }) => {
       setHighlightMic(false)
       console.log(`[App] startVoiceListen 호출 ctx=${ctx}`, opts)
       vlog(`듣기 요청 ${ctx}${opts?.attempt ? ` 재시도${opts.attempt}` : ''}`)
@@ -863,18 +867,24 @@ export default function App() {
           noSoundTimer = null
         }
       }
-      if (!autoStarted && ctx !== 'navigating') {
+      // 손 안 대고 듣기(handsFree)는 한 번 못 들으면 마이크 버튼으로 넘긴다 (말로 "마이크를 눌러 말씀해 주세요").
+      const handsFree = Boolean(opts?.handsFree)
+      if ((!autoStarted || handsFree) && ctx !== 'navigating' && ctx !== 'retry') {
         noSoundTimer = window.setTimeout(() => {
           noSoundTimer = null
           if (gen !== listenGenRef.current) return
-          vlog('5초 동안 소리 안 들어옴 → 다시 누르기 안내')
+          vlog(`5초 동안 소리 안 들어옴 → ${handsFree ? '마이크 누르기 안내(음성)' : '다시 누르기 안내'}`)
           clearFollowupSilenceTimer()
           listenGenRef.current += 1
           stopListenRef.current?.()
           stopListenRef.current = null
           setFurMode('idle')
           setHighlightMic(true)
-          showToast('잘 안 들렸어요. 다시 눌러 말씀해 주세요')
+          if (handsFree) {
+            speakMessageRef.current('마이크를 눌러 말씀해 주세요.', () => setHighlightMic(true))
+          } else {
+            showToast('잘 안 들렸어요. 다시 눌러 말씀해 주세요')
+          }
         }, 5000)
       }
 
@@ -1104,6 +1114,39 @@ export default function App() {
     }
   }, [openSatisfactionForPending, startRetryFlow, stopAllVoice])
 
+  /**
+   * 털공이 말을 마치면 손 안 대고 바로 듣는다 (11/03: 원래 목적은 음성으로 진행).
+   * 5초 동안 소리가 안 들어오면 startVoiceListen 이 "마이크를 눌러 말씀해 주세요"로 버튼에 넘긴다.
+   */
+  const listenAfterSpeech = useCallback(
+    (ctx: ListenContext) => {
+      setHighlightMic(true)
+      window.setTimeout(() => {
+        if (textSheetOpenRef.current) return
+        void startVoiceListen(ctx, { silentPermissionError: true, handsFree: true })
+      }, 300)
+    },
+    [startVoiceListen],
+  )
+
+  /**
+   * 말로 길안내 시작. 아이폰은 터치 없이 카카오맵을 못 여는 경우가 있어,
+   * 2.5초 뒤에도 우리 화면이 그대로면 버튼 누르기로 안내한다.
+   */
+  const startNavByVoice = useCallback(() => {
+    vlog('음성으로 길안내 시작 시도')
+    startNavRef.current('auto', true)
+    window.setTimeout(() => {
+      if (document.visibilityState !== 'visible') return   // 카카오맵으로 넘어감
+      vlog('카카오맵 안 열림 → 버튼 안내')
+      isNavigatingRef.current = false
+      setIsMapNavigating(false)
+      stopAllVoice()
+      setHighlightNaviBtn(true)
+      speakMessage('카카오맵을 열려면 아래 길안내 시작을 한 번 눌러 주세요.')
+    }, 2500)
+  }, [speakMessage, stopAllVoice])
+
   const runSearchAndSpeak = useCallback(
     async (q: ParkingQuery, excludeLotId: string | null) => {
       const areaLabel = q.area ?? '현위치'
@@ -1154,11 +1197,9 @@ export default function App() {
       const fullSpeech = speechParts.join(' ')
       setScreen('results')
 
-      speakMessage(fullSpeech, () => {
-        setHighlightMic(true)
-      })
+      speakMessage(fullSpeech, () => listenAfterSpeech('followup'))
     },
-    [origin, speakMessage],
+    [listenAfterSpeech, origin, speakMessage],
   )
 
   useEffect(() => {
@@ -1262,12 +1303,10 @@ export default function App() {
           return
         }
         if (/응|네|예|어|그래|좋아|시작|해\s*줘|해\s*주세요|안내|가자|출발/.test(text)) {
-          startNavRef.current('auto', true)
+          startNavByVoice()
           return
         }
-        speakMessage('길안내를 시작할까요? 네 또는 아니요로 말씀해 주세요.', () => {
-          setTimeout(() => void startVoiceListen('navconfirm', { silentPermissionError: true }), 250)
-        })
+        speakMessage('길안내를 시작할까요? 네 또는 아니요로 말씀해 주세요.', () => listenAfterSpeech('navconfirm'))
         return
       }
 
@@ -1345,11 +1384,9 @@ export default function App() {
           } else {
             msg = lots.map((lot, i) => `${i + 1}번은 ${answerLotQuestion(lot, kinds)}`).join('. ') + '.'
           }
-          msg += currentScreen === 'map' ? ' 아래 길안내 시작을 누르면 안내해 드려요.' : ' 몇 번으로 갈까요?'
+          msg += currentScreen === 'map' ? ' 길안내를 시작할까요?' : ' 몇 번으로 갈까요?'
           vlog(`해석 ${currentScreen}/질문 ${kinds.join(',')}${idx !== null ? ` ${idx + 1}번` : ''}`)
-          speakMessage(msg, () => {
-            setHighlightMic(true)
-          })
+          speakMessage(msg, () => listenAfterSpeech(currentScreen === 'map' ? 'navconfirm' : 'followup'))
           return
         }
       }
@@ -1392,15 +1429,19 @@ export default function App() {
           setSelectedLotIndex(targetIdx)
           setLastVisitedLotId(targetLot.id)
           setHighlightNaviBtn(true)
-          speakMessage(`${targetIdx + 1}번 ${targetLot.name}이에요. 아래 길안내 시작을 눌러 주세요.`)
+          if (/안내|가자|가줘|출발|시작|길\s*찾/.test(text)) {
+            startNavByVoice()
+            return
+          }
+          speakMessage(`${targetIdx + 1}번 ${targetLot.name}이에요. 길안내를 시작할까요?`, () => listenAfterSpeech('navconfirm'))
           return
         }
 
         // 4. 길안내 시작 요청 (번호 없음): "길안내 / 안내 / 시작 / 출발 / 가자 / 가줘 / 여기로"
         if (/길\s*안내|안내|시작|출발|가자|가줘|여기로|거기로|길\s*찾/.test(text)) {
-          vlog('해석 map/길안내시작유도')
+          vlog('해석 map/길안내시작(음성)')
           setHighlightNaviBtn(true)
-          speakMessage('아래 길안내 시작 버튼을 눌러 주세요.')
+          startNavByVoice()
           return
         }
       }
@@ -1427,8 +1468,12 @@ export default function App() {
             setLastVisitedLotId(targetLot.id)
             setScreen('map')
             setHighlightNaviBtn(true)
-            const prompt = `${targetIdx + 1}번 ${targetLot.name}이에요. 아래 길안내 시작을 눌러 주세요.`
-            speakMessage(prompt)
+            if (/안내|가자|가줘|출발|길\s*찾/.test(text)) {
+              // 지도 화면이 그려진 뒤 열도록 한 박자 늦춘다 (선택한 주차장이 반영된 다음)
+              window.setTimeout(() => startNavByVoice(), 300)
+              return
+            }
+            speakMessage(`${targetIdx + 1}번 ${targetLot.name}이에요. 길안내를 시작할까요?`, () => listenAfterSpeech('navconfirm'))
             return
           }
           if (follow.kind === 'decline') {
@@ -1451,9 +1496,7 @@ export default function App() {
             })
             const msg = parts.join('. ') + '. 몇 번으로 갈까요?'
             setScreen('results')
-            speakMessage(msg, () => {
-              setHighlightMic(true)
-            })
+            speakMessage(msg, () => listenAfterSpeech('followup'))
             return
           }
         }
@@ -1594,6 +1637,8 @@ export default function App() {
       speakWaitPhrase,
       startVoiceListen,
       stopAllVoice,
+      listenAfterSpeech,
+      startNavByVoice,
       favorites,
       pendingAreaSearch,
       userLocation,
