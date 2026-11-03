@@ -50,15 +50,12 @@ export function listen(h: ListenHandlers): () => void {
     return () => {}
   }
 
-  // listen() 시작 전에 말하기가 진행 중이거나 대기 중이면 끊고 시각 기록
+  // 여기서는 speechSynthesis.cancel() 을 부르지 않는다.
+  // 아이폰 사파리는 털공 말이 끝난 뒤에도 잠깐 speaking=true 로 남는데, 그때 cancel 을 부르고 곧바로 인식을 시작하면
+  // 마이크를 내주지 않는다(안내가 끝까지 끝난 뒤 누르면 실패하던 원인, 11/03). 우리 앱이 실제로 말하는 중이면
+  // 화면 쪽(handleMicTap → stopAllVoice)이 이미 멈춘다.
   if (typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending)) {
-    try {
-      speechSynthesis.cancel()
-    } catch {
-      /* ignore */
-    }
-    lastSpeakEndAt = Date.now()
-    vlog('말하기 끊음')
+    vlog('사파리 표시는 아직 말하는 중 (끄지 않고 듣기 시작)')
   }
 
   let stopped = false
@@ -287,7 +284,9 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
     // 단, 아이폰 한국어 음성은 글자당 0.2초 가까이 걸려 시간만 보고 끝내면 말하는 도중에 마이크가 켜져 말이 끊긴다.
     // 예상 시간이 지나면 실제로 아직 말하고 있는지 확인하고, 말하는 중이면 최대 시간까지 더 기다린다.
     const speakStartedAt = Date.now()
-    const hardMaxMs = 8000 + text.length * 400
+    // 사파리가 말이 끝났는데도 speaking 을 true 로 오래 남기는 경우가 있어, 예상 시간 + 4초를 넘기면 끝난 것으로 본다
+    const expectedMs = 1500 + (text.length * 200) / opts.rate
+    const hardMaxMs = expectedMs + 4000
     const checkDone = () => {
       if (done || stopped) return
       const stillSpeaking = speechSynthesis.speaking || speechSynthesis.pending
@@ -300,7 +299,7 @@ export function speak(text: string, opts: { rate: number; onPulse: () => void; o
       vlog('말하기 안전장치 종료')
       finish()
     }
-    guard = setTimeout(checkDone, 1500 + (text.length * 200) / opts.rate)
+    guard = setTimeout(checkDone, expectedMs)
   }
 
   // 마이크가 풀릴 때까지 기다린 뒤 말한다

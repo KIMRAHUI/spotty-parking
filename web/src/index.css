@@ -2192,17 +2192,6 @@ html.dark .bottom-nav {
   color: var(--subtext);
 }
 
-.loading-splash__skip {
-  margin-top: 28px;
-  padding: 10px 16px;
-  border: none;
-  background: transparent;
-  color: var(--subtext);
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
 
 @keyframes splash-roll {
   from { transform: translateX(-80px); }

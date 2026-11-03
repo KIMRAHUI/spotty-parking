@@ -428,8 +428,6 @@ export default function App() {
   const [debugLine, setDebugLine] = useState('')
   const [voiceLogView, setVoiceLogView] = useState<string[]>([])
   const devTapRef = useRef<number[]>([])
-  // 받아 둔 AI 모델을 불러오는 동안 로딩 화면을 보여 준다. '기다리지 않고 바로 시작하기'를 누르면 이번 실행에서는 다시 안 띄움
-  const [splashSkipped, setSplashSkipped] = useState<boolean>(false)
   const lastMicStopAtRef = useRef<number>(0)
   // 개발자 모드에서만 음성 이벤트 기록을 0.5초마다 화면에 반영
   useEffect(() => {
@@ -2021,15 +2019,9 @@ export default function App() {
   // 받아 둔 모델을 메모리에 올리는 중이면(약 1분) 3D 털공 대신 가벼운 로딩 화면만 그린다.
   // 3D 렌더링을 멈춰 계산 자원을 모델 불러오기에 양보하고, 준비가 끝나면 첫 화면으로 넘어간다.
   // (처음 받는 경우는 '업데이트가 있어요' 모달이 따로 진행률을 보여 주므로 제외)
-  if (llmStatus.loading && llmStats.hasDownloaded && !splashSkipped) {
+  if (llmStatus.loading && llmStats.hasDownloaded) {
     return (
-      <LoadingSplash
-        progress={llmStatus.progress}
-        onSkip={() => {
-          vlog('로딩 화면: 기다리지 않고 바로 시작')
-          setSplashSkipped(true)
-        }}
-      />
+      <LoadingSplash progress={llmStatus.progress} />
     )
   }
 
