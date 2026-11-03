@@ -35,3 +35,5 @@ web/scratch/
 
 # 개인 작업 기록 (GitHub 에 올리지 않음)
 _private/
+# 개발 기록 문서는 로컬에만 둔다
+docs/
