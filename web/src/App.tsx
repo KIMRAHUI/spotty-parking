@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import FurBall, { type FurBallMode } from './components/FurBall'
+import LoadingSplash from './components/LoadingSplash'
 import MapCanvas from './components/MapCanvas'
 import { extractQuery, parseFollowUp, ORDINALS } from './lib/extract'
 import {
@@ -7,8 +8,6 @@ import {
   getLlmStatus,
   subscribeLlmStatus,
   startLoadModel,
-  startDeferredModelLoad,
-  hasDeferredModelLoad,
   retryLoadModel,
   changeBackendPref,
   disposeLlm,
@@ -429,6 +428,9 @@ export default function App() {
   const [debugLine, setDebugLine] = useState('')
   const [voiceLogView, setVoiceLogView] = useState<string[]>([])
   const devTapRef = useRef<number[]>([])
+  // 받아 둔 AI 모델을 불러오는 동안 로딩 화면을 보여 준다. '기다리지 않고 바로 시작하기'를 누르면 이번 실행에서는 다시 안 띄움
+  const [splashSkipped, setSplashSkipped] = useState<boolean>(false)
+  const lastMicStopAtRef = useRef<number>(0)
   // 개발자 모드에서만 음성 이벤트 기록을 0.5초마다 화면에 반영
   useEffect(() => {
     if (!devMode) return
@@ -953,35 +955,27 @@ export default function App() {
    */
   const handleMicTap = useCallback(
     (ctx: ListenContext) => {
-      const ttsBusy =
-        stopSpeakRef.current !== null ||
-        (typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending))
-      vlog(`마이크 버튼 누름 (${ttsBusy ? '말하는 중 → 말만 멈춤' : '듣기 시작'})`)
+      // 브라우저의 speechSynthesis.speaking 은 보지 않는다: 아이폰은 카카오맵 등 다른 앱이 음성을 쓰고 돌아오면
+      // 말이 끝났는데도 speaking 이 true 로 남는 경우가 있어, 누를 때마다 "말을 멈췄어요"만 반복될 수 있다.
+      // 우리 앱이 실제로 말하는 중(furMode === 'speaking' 이고 멈춤 함수가 있음)일 때만 멈춘다.
+      const now = Date.now()
+      const secondTap = now - lastMicStopAtRef.current < 3000   // 방금 말을 멈춘 뒤 다시 누름 → 무조건 듣기
+      const ttsBusy = !secondTap && furMode === 'speaking' && stopSpeakRef.current !== null
+      vlog(`마이크 버튼 누름 (${ttsBusy ? '말하는 중 → 말만 멈춤' : secondTap ? '다시 누름 → 듣기 시작' : '듣기 시작'})`)
       if (ttsBusy) {
+        lastMicStopAtRef.current = now
         stopAllVoice()
         setFurMode('idle')
         setHighlightMic(true)
         showToast('말을 멈췄어요. 다시 눌러 말씀해 주세요')
         return
       }
+      lastMicStopAtRef.current = 0
       setHighlightMic(false)
       void startVoiceListen(ctx)
     },
-    [showToast, startVoiceListen, stopAllVoice],
+    [furMode, showToast, startVoiceListen, stopAllVoice],
   )
-
-  // 받아 둔 AI 모델은 앱을 켜자마자가 아니라, 대화가 없는 조용한 순간(15초)에 메모리에 올린다.
-  // 켜자마자 올리면 약 1분 동안 아이폰 음성 인식·화면이 같이 느려져 첫 대화가 막혔다 (11/03). 그동안은 규칙으로 답한다.
-  useEffect(() => {
-    if (!hasDeferredModelLoad()) return
-    if (furMode !== 'idle' || screen === 'thinking' || isMapNavigating || isNavigatingRef.current) return
-    const timer = window.setTimeout(() => {
-      if (furMode !== 'idle' || isNavigatingRef.current) return
-      vlog('조용함 15초 → AI 모델 불러오기 시작')
-      startDeferredModelLoad()
-    }, 15000)
-    return () => window.clearTimeout(timer)
-  }, [furMode, screen, isMapNavigating])
 
   const startRetryFlow = useCallback(
     (pending: PendingRoute) => {
@@ -1052,6 +1046,12 @@ export default function App() {
     }
     const handleVisibilityReturn = () => {
       if (document.visibilityState !== 'visible') return
+      // 다른 앱(카카오맵 음성 안내)에서 돌아오면 사파리 음성 상태가 "말하는 중"으로 남는 경우가 있어 먼저 비운다
+      try {
+        if (typeof speechSynthesis !== 'undefined' && !stopSpeakRef.current) speechSynthesis.cancel()
+      } catch {
+        /* 무시 */
+      }
       triggerReturnFlow()
     }
     // 서비스 워커가 알림 클릭을 전달: nav-retry = 다른 주차장 찾기, nav-arrived = 도착(만족도)
@@ -2018,6 +2018,21 @@ export default function App() {
   // 파형 막대 높이 계산 (듣는 중일 때 levelRef 반응)
   const waveMultipliers = [0.45, 0.85, 1.0, 0.7, 0.9, 0.5]
 
+  // 받아 둔 모델을 메모리에 올리는 중이면(약 1분) 3D 털공 대신 가벼운 로딩 화면만 그린다.
+  // 3D 렌더링을 멈춰 계산 자원을 모델 불러오기에 양보하고, 준비가 끝나면 첫 화면으로 넘어간다.
+  // (처음 받는 경우는 '업데이트가 있어요' 모달이 따로 진행률을 보여 주므로 제외)
+  if (llmStatus.loading && llmStats.hasDownloaded && !splashSkipped) {
+    return (
+      <LoadingSplash
+        progress={llmStatus.progress}
+        onSkip={() => {
+          vlog('로딩 화면: 기다리지 않고 바로 시작')
+          setSplashSkipped(true)
+        }}
+      />
+    )
+  }
+
   return (
     <div className="app-shell">
       {/* 상단 헤더 (인앱 길안내 전체화면 중에는 숨김) */}
@@ -2159,6 +2174,11 @@ export default function App() {
                   <h2 className="home-status-title">
                     {furMode === 'listening' ? '듣고 있어요…' : '어디 근처 주차장을 찾을까요?'}
                   </h2>
+                  {llmStatus.loading && furMode !== 'listening' && (
+                    <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--subtext)' }}>
+                      AI 준비 중… 잠시 반응이 느릴 수 있어요
+                    </p>
+                  )}
 
                   <p
                     className={`home-transcript ${
