@@ -87,6 +87,7 @@ export interface LlmStatus {
 }
 
 let worker: Worker | null = null;
+let deferredLoadPending = false; // 받은 모델이 있어 '조용할 때 불러오기'가 예약된 상태
 const initialLoadingMarker = getLlmLoadingMarker();
 const initialCrashed = Boolean(initialLoadingMarker);
 const initialLastStage = getLlmLastStage();
@@ -253,15 +254,13 @@ export function getLlmWorker(): Worker | null {
       // 초기 상태 점검 요청
       worker.postMessage({ type: 'check_status' });
 
-      // 이미 다운로드 이력이 있고, 직전에 크래시로 중단되지 않은 경우(또는 1회차 자동 재시도)에 자동 로드
+      // 이미 받은 모델이 있으면 "나중에 불러오기"로 예약만 한다 (바로 올리지 않음).
+      // 앱을 켜자마자 300MB 모델을 메모리에 올리면 약 1분 동안 아이폰의 음성 인식·화면 반응이 같이 느려져
+      // 첫 대화("1번으로 안내해줘")가 진행되지 않았다 (11/03 아이폰 확인).
+      // 화면 쪽에서 대화가 없는 조용한 순간에 startDeferredModelLoad() 를 불러 그때 올린다.
       const stats = getLlmStats();
-      if (stats.hasDownloaded && !stats.disabled) {
-        if (willAutoRetryCrash) {
-          console.log('[LLM] 지난번 크래시 발생 후 1회 자동 재시도 로드');
-          startLoadModel();
-        } else if (!currentStatus.crashed) {
-          startLoadModel();
-        }
+      if (stats.hasDownloaded && !stats.disabled && (willAutoRetryCrash || !currentStatus.crashed)) {
+        deferredLoadPending = true;
       }
     } catch (e) {
       console.warn('[LLM] Worker 생성 실패:', e);
@@ -269,6 +268,19 @@ export function getLlmWorker(): Worker | null {
     }
   }
   return worker;
+}
+
+/** 예약해 둔 자동 불러오기를 지금 시작한다 (화면이 조용할 때 App 이 부른다). 예약이 없으면 아무것도 안 한다. */
+export function startDeferredModelLoad(): void {
+  if (!deferredLoadPending) return;
+  deferredLoadPending = false;
+  if (willAutoRetryCrash) console.log('[LLM] 지난번 크래시 발생 후 1회 자동 재시도 로드');
+  startLoadModel();
+}
+
+/** 예약된 자동 불러오기가 남아 있는지 */
+export function hasDeferredModelLoad(): boolean {
+  return deferredLoadPending;
 }
 
 /** 모델 다운로드 및 로드를 시작한다. */

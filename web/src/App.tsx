@@ -7,6 +7,8 @@ import {
   getLlmStatus,
   subscribeLlmStatus,
   startLoadModel,
+  startDeferredModelLoad,
+  hasDeferredModelLoad,
   retryLoadModel,
   changeBackendPref,
   disposeLlm,
@@ -967,6 +969,19 @@ export default function App() {
     },
     [showToast, startVoiceListen, stopAllVoice],
   )
+
+  // 받아 둔 AI 모델은 앱을 켜자마자가 아니라, 대화가 없는 조용한 순간(15초)에 메모리에 올린다.
+  // 켜자마자 올리면 약 1분 동안 아이폰 음성 인식·화면이 같이 느려져 첫 대화가 막혔다 (11/03). 그동안은 규칙으로 답한다.
+  useEffect(() => {
+    if (!hasDeferredModelLoad()) return
+    if (furMode !== 'idle' || screen === 'thinking' || isMapNavigating || isNavigatingRef.current) return
+    const timer = window.setTimeout(() => {
+      if (furMode !== 'idle' || isNavigatingRef.current) return
+      vlog('조용함 15초 → AI 모델 불러오기 시작')
+      startDeferredModelLoad()
+    }, 15000)
+    return () => window.clearTimeout(timer)
+  }, [furMode, screen, isMapNavigating])
 
   const startRetryFlow = useCallback(
     (pending: PendingRoute) => {

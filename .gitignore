@@ -32,3 +32,6 @@ colab_bundle*.zip
 
 # 안티그래비티 검증 스크린샷
 web/scratch/
+
+# 개인 작업 기록 (GitHub 에 올리지 않음)
+_private/
