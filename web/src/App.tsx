@@ -722,6 +722,9 @@ export default function App() {
             await saveFavoriteUnified(pending.lot, pending.dest, true)
             clearPendingFavorite()
             showToast('저장했어요')
+            // 로그인하고 돌아와 저장한 경우도 MY 의 저장 목록으로
+            setMyFavTab(pending.lot.id.startsWith('store-') ? 'store' : 'lot')
+            setScreen('my')
           } else {
             showToast('카카오 계정으로 로그인되었어요')
           }
@@ -2589,8 +2592,10 @@ export default function App() {
         ),
       })
     }
-    showToast('내 주차장에 저장했어요')
-    setScreen('settings')
+    const savedStore = saveCandidateLot.id.startsWith('store-')
+    showToast(savedStore ? '가게를 저장했어요' : '내 주차장에 저장했어요')
+    setMyFavTab(savedStore ? 'store' : 'lot')
+    setScreen('my')
   }
 
   const handleRemoveSingleFavorite = async (fav: Favorite) => {
@@ -2622,7 +2627,7 @@ export default function App() {
   // (처음 받는 경우는 '업데이트가 있어요' 모달이 따로 진행률을 보여 주므로 제외)
   if (llmStatus.loading && llmStats.hasDownloaded && !RETURNING_AFTER_RELOAD) {
     return (
-      <LoadingSplash progress={llmStatus.progress} />
+      <LoadingSplash />
     )
   }
 

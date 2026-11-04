@@ -253,7 +253,9 @@ export async function search(
     fetchRealtimeMap(),
   ])
 
-  const byPlace = query.place_name ? query.place_name.trim() : null
+  // 가게 이름 끝의 "주차장/주차"는 뺀다: "미남장어 수성점 주차장" 으로 찾으면 가게가 아니라 주차장 자체가 나와
+  // 가게 전화번호를 못 받는다 (11/04). 주차장은 아래에서 주변 검색으로 따로 찾는다.
+  const byPlace = query.place_name ? query.place_name.trim().replace(/\s*(전용\s*)?(주차장|주차)$/, '').trim() || null : null
   const byArea = query.area ? query.area.trim() : null
   let center: (GeoPoint & { label: string }) | null = null
   let isOutsideSeoul = false
