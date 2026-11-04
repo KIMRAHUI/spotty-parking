@@ -144,6 +144,29 @@ interface PendingRoute {
 
 const PENDING_ROUTE_KEY = 'vc.pendingRoute'
 
+/**
+ * 소리를 쓰는 다른 앱(카카오맵 길안내 음성, 전화)에 다녀오면 아이폰 사파리의 마이크 입력이 끊김 상태로 남는다.
+ * 말하기는 되는데 듣기만 무음이고, 그 앱을 닫아도 풀리지 않으며, Spotty 를 새로 열면 바로 풀린다 (11/04 실측).
+ * 그래서 그런 앱으로 넘어갈 때 표시를 남기고, 돌아오면 페이지를 새로 연 뒤 복귀 흐름을 이어 간다.
+ */
+const RELOAD_ON_RETURN_KEY = 'vc.reloadOnReturn'
+const RETURN_AFTER_RELOAD_KEY = 'vc.returnAfterReload'
+function markReloadOnReturn() {
+  try {
+    sessionStorage.setItem(RELOAD_ON_RETURN_KEY, '1')
+  } catch {
+    /* 무시 */
+  }
+}
+/** 이번 페이지가 "돌아와서 새로 연" 페이지인지 (모듈을 읽을 때 한 번만 판단) */
+const RETURNING_AFTER_RELOAD = (() => {
+  try {
+    return sessionStorage.getItem(RETURN_AFTER_RELOAD_KEY) === '1'
+  } catch {
+    return false
+  }
+})()
+
 function readPendingRoute(): PendingRoute | null {
   try {
     const raw = localStorage.getItem(PENDING_ROUTE_KEY)
@@ -467,6 +490,8 @@ export default function App() {
   const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false)
   // MY 저장 목록 탭: 왼쪽 가게, 오른쪽 주차장 (가게는 lotId 가 'store-' 로 시작)
   const [myFavTab, setMyFavTab] = useState<'store' | 'lot'>('lot')
+  // "마지막으로 안내한 ○○ 근처 / 지금 위치 근처" 질문 중이면 그 주차장 이름 (버튼으로도 고를 수 있게)
+  const [searchBasePrompt, setSearchBasePrompt] = useState<string | null>(null)
   const [pcLocationConfirmOpen, setPcLocationConfirmOpen] = useState<boolean>(false)
   const [devMode, setDevModeState] = useState<boolean>(() => getDevMode())
   const [userSession, setUserSession] = useState<UserSession>({ loggedIn: false })
@@ -528,6 +553,8 @@ export default function App() {
   const altSearchRef = useRef<() => void>(() => {})
   const storeChoiceAttemptRef = useRef<number>(0)
   const searchBaseAttemptRef = useRef<number>(0)
+  // 다른 앱에서 돌아온 시각. 돌아온 뒤 몇 분 동안은 다른 앱이 마이크를 쥐고 있을 수 있다 (11/04 실측: 약 5분 뒤에야 정상)
+  const lastReturnFromAppAtRef = useRef<number>(0)
   const lastSearchBaseLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
   const lastVisitedLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
   const rafLevelSyncRef = useRef<number>(0)
@@ -938,7 +965,14 @@ export default function App() {
           stopListenRef.current = null
           setFurMode('idle')
           setHighlightMic(true)
-          if (handsFree) {
+          const sinceReturnMs = Date.now() - lastReturnFromAppAtRef.current
+          if (lastReturnFromAppAtRef.current > 0 && sinceReturnMs < 10 * 60 * 1000) {
+            // 다른 앱(카카오맵)에서 돌아온 지 얼마 안 됐으면 그 앱이 아직 마이크를 쥐고 있을 가능성이 크다
+            vlog(`돌아온 지 ${Math.round(sinceReturnMs / 1000)}초 → 다른 앱 마이크 점유 안내`)
+            speakMessageRef.current('다른 앱이 아직 마이크를 쓰고 있어 잘 안 들려요. 화면의 버튼을 눌러 주세요.', () =>
+              setHighlightMic(true),
+            )
+          } else if (handsFree) {
             speakMessageRef.current('마이크를 눌러 말씀해 주세요.', () => setHighlightMic(true))
           } else {
             showToast('잘 안 들렸어요. 다시 눌러 말씀해 주세요')
@@ -1082,13 +1116,15 @@ export default function App() {
       setTextSheetOpen(false)
       setScreen('home')
       console.log('[App] 복귀 흐름 시작 (retryPrompt):', pending.name)
-      const promptText = `${pending.name}으로 안내 중이에요. 다른 주차장 찾을까요?`
+      // 다른 앱(카카오맵)에서 돌아온 직후에는 앱이 스스로 켠 듣기에 아이폰이 소리를 넘겨주지 않는다
+      // (11/04 실측: 자동 듣기·바로 "응" 모두 무음, 조용해진 뒤 마이크를 누르면 정상).
+      // 그래서 복귀 카드에서는 자동으로 듣지 않고 마이크(또는 버튼)를 누르게 한다. 한 번 누른 뒤로는 다시 손 없이 이어진다.
+      const promptText = `${pending.name}으로 안내 중이에요. 다른 주차장 찾을까요? 마이크를 눌러 대답해 주세요.`
       speakMessage(promptText, () => {
-        setTimeout(() => {
-          if (retryPromptRef.current && !textSheetOpenRef.current) {
-            startVoiceListen('retry', { silentPermissionError: true, handsFree: true })
-          }
-        }, 250)
+        if (retryPromptRef.current && !textSheetOpenRef.current) {
+          vlog('복귀 카드: 자동 듣기 대신 마이크 누르기 안내')
+          setHighlightMic(true)
+        }
       })
 
       // 10분 이상 지났고 위 카드에서 아무 말이 없으면 만족도 화면으로 전환
@@ -1102,7 +1138,7 @@ export default function App() {
         }, 5000)
       }
     },
-    [clearRetrySilenceTimer, openSatisfactionForPending, speakMessage, startVoiceListen],
+    [clearRetrySilenceTimer, openSatisfactionForPending, speakMessage],
   )
 
   // 길안내 시작 후 알림 클릭으로 복귀하거나 앱이 다시 보일 때(visibilitychange):
@@ -1143,6 +1179,24 @@ export default function App() {
       startRetryFlow(pending)
     }
     const handleVisibilityReturn = () => {
+      if (document.visibilityState === 'visible') {
+        let needReload = false
+        try {
+          needReload = sessionStorage.getItem(RELOAD_ON_RETURN_KEY) === '1'
+          if (needReload) {
+            sessionStorage.removeItem(RELOAD_ON_RETURN_KEY)
+            sessionStorage.setItem(RETURN_AFTER_RELOAD_KEY, '1')
+          }
+        } catch {
+          needReload = false
+        }
+        if (needReload) {
+          vlog('소리 쓰는 앱에서 돌아옴 → 마이크를 되살리려고 새로 열기')
+          window.location.reload()
+          return
+        }
+        lastReturnFromAppAtRef.current = Date.now()
+      }
       if (document.visibilityState !== 'visible') {
         // 다른 앱으로 넘어갈 때 켜져 있던 인식·음성을 끊어 둔다 (돌아왔을 때 마이크가 꼬이지 않게)
         vlog('앱이 뒤로 감 → 듣기·말하기 정리')
@@ -1172,7 +1226,22 @@ export default function App() {
     }
     document.addEventListener('visibilitychange', handleVisibilityReturn)
     navigator.serviceWorker?.addEventListener('message', handleSwMessage)
+    let returnTimer: number | null = null
+    if (RETURNING_AFTER_RELOAD) {
+      try {
+        sessionStorage.removeItem(RETURN_AFTER_RELOAD_KEY)
+      } catch {
+        /* 무시 */
+      }
+      // 새로 연 페이지에서는 아직 터치가 없어 첫 음성이 막힐 수 있다 → 카드와 버튼은 바로 보이고, 마이크를 누르면 정상 동작
+      returnTimer = window.setTimeout(() => {
+        vlog('새로 연 뒤 복귀 흐름 이어 가기')
+        lastReturnAt = 0
+        triggerReturnFlow()
+      }, 300)
+    }
     return () => {
+      if (returnTimer !== null) window.clearTimeout(returnTimer)
       document.removeEventListener('visibilitychange', handleVisibilityReturn)
       navigator.serviceWorker?.removeEventListener('message', handleSwMessage)
     }
@@ -1203,6 +1272,11 @@ export default function App() {
     window.setTimeout(() => {
       if (document.visibilityState !== 'visible') return   // 카카오맵으로 넘어감
       vlog('카카오맵 안 열림 → 버튼 안내')
+      try {
+        sessionStorage.removeItem(RELOAD_ON_RETURN_KEY)   // 넘어가지 않았으니 돌아올 때 새로 열 필요 없음
+      } catch {
+        /* 무시 */
+      }
       isNavigatingRef.current = false
       setIsMapNavigating(false)
       stopAllVoice()
@@ -1361,12 +1435,36 @@ export default function App() {
       if (dist <= 300) return false
       lastSearchBaseLotRef.current = lastLot
       searchBaseAttemptRef.current = 0
+      setSearchBasePrompt(lastLot.name)
       speakMessage(`마지막으로 안내한 ${lastLot.name} 근처로 찾을까요, 지금 위치 근처로 찾을까요?`, () =>
         listenAfterSpeech('searchbase'),
       )
       return true
     },
     [listenAfterSpeech, resolveLastLot, speakMessage, userLocation],
+  )
+
+  const runSearchBase = useCallback(
+    async (choice: 'last' | 'current') => {
+      setSearchBasePrompt(null)
+      stopAllVoice()
+      const lastLot = lastSearchBaseLotRef.current
+      if (choice === 'last' && lastLot) {
+        vlog('해석 searchbase/last')
+        await runSearchAndSpeak(
+          { ...createDefaultParkingQuery(), intent: 'search_parking', exclude_current: true },
+          lastLot.id,
+          { originOverride: { lat: lastLot.lat, lng: lastLot.lng } },
+        )
+        return
+      }
+      vlog('해석 searchbase/current')
+      await runSearchAndSpeak(
+        { ...createDefaultParkingQuery(), intent: 'search_parking', near_me: true, exclude_current: true },
+        lastLot?.id ?? null,
+      )
+    },
+    [runSearchAndSpeak, stopAllVoice],
   )
 
   const handleUserUtterance = useCallback(
@@ -1505,26 +1603,11 @@ export default function App() {
       if (ctx === 'searchbase') {
         const lastLot = lastSearchBaseLotRef.current
         if (/거기|아까|그\s*근처|그쪽|마지막|첫\s*번째|1\s*번/.test(text) || (lastLot && text.includes(lastLot.name))) {
-          vlog('해석 searchbase/last')
-          if (lastLot) {
-            const q: ParkingQuery = {
-              ...createDefaultParkingQuery(),
-              intent: 'search_parking',
-              exclude_current: true,
-            }
-            await runSearchAndSpeak(q, lastLot.id, { originOverride: { lat: lastLot.lat, lng: lastLot.lng } })
-            return
-          }
+          await runSearchBase('last')
+          return
         }
         if (/지금|여기|현\s*위치|내\s*위치|두\s*번째|2\s*번/.test(text)) {
-          vlog('해석 searchbase/current')
-          const q: ParkingQuery = {
-            ...createDefaultParkingQuery(),
-            intent: 'search_parking',
-            near_me: true,
-            exclude_current: true,
-          }
-          await runSearchAndSpeak(q, lastLot?.id ?? null)
+          await runSearchBase('current')
           return
         }
         if (searchBaseAttemptRef.current === 0) {
@@ -1532,14 +1615,7 @@ export default function App() {
           speakMessage('마지막 주차장 근처로 찾을까요, 지금 위치 근처로 찾을까요?', () => listenAfterSpeech('searchbase'))
           return
         }
-        vlog('해석 searchbase/current(기본)')
-        const q: ParkingQuery = {
-          ...createDefaultParkingQuery(),
-          intent: 'search_parking',
-          near_me: true,
-          exclude_current: true,
-        }
-        await runSearchAndSpeak(q, lastLot?.id ?? null)
+        await runSearchBase('current')
         return
       }
 
@@ -1901,6 +1977,7 @@ export default function App() {
       startNavByVoice,
       askSearchBaseIfFar,
       resolveLastLot,
+      runSearchBase,
       favorites,
       pendingAreaSearch,
       userLocation,
@@ -2309,6 +2386,7 @@ export default function App() {
 
       isNavigatingRef.current = true
       altRequestRef.current = null
+      markReloadOnReturn()
       // 폰에서는 카카오맵으로 넘어가는 순간 듣기를 켜지 않는다 (11/04 실측):
       // 웹앱은 뒤에서 마이크를 쓸 수 없고, 넘어가면서 켠 인식이 사파리 마이크 상태를 꼬아
       // 돌아온 뒤 "듣기 켜짐"인데 소리가 안 들어왔다. 돌아오면 복귀 카드가 새로 듣는다.
@@ -2428,7 +2506,7 @@ export default function App() {
   // 받아 둔 모델을 메모리에 올리는 중이면(약 1분) 3D 털공 대신 가벼운 로딩 화면만 그린다.
   // 3D 렌더링을 멈춰 계산 자원을 모델 불러오기에 양보하고, 준비가 끝나면 첫 화면으로 넘어간다.
   // (처음 받는 경우는 '업데이트가 있어요' 모달이 따로 진행률을 보여 주므로 제외)
-  if (llmStatus.loading && llmStats.hasDownloaded) {
+  if (llmStatus.loading && llmStats.hasDownloaded && !RETURNING_AFTER_RELOAD) {
     return (
       <LoadingSplash progress={llmStatus.progress} />
     )
@@ -2551,7 +2629,7 @@ export default function App() {
                   <p className="retry-route-card__desc">
                     {furMode === 'listening'
                       ? '듣고 있어요… “응 다른 데” 또는 “아니 도착했어”라고 말씀해 주세요'
-                      : '“응 다른 데” 또는 “아니 도착했어”라고 답해주세요'}
+                      : '마이크를 누르고 “응 다른 데” 또는 “아니 도착했어”라고 말하거나, 아래 버튼을 눌러 주세요'}
                   </p>
                   <div className="retry-route-card__actions">
                     <button
@@ -2800,7 +2878,10 @@ export default function App() {
                     <a
                       href={`tel:${searchResult.store.phone.replace(/[^0-9-]/g, '')}`}
                       className="btn-secondary store-action-card__btn"
-                      onClick={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        markReloadOnReturn()   // 통화 뒤에도 마이크가 끊김 상태로 남는다
+                      }}
                     >
                       <PhoneIcon size={16} />
                       <span>{searchResult.store.phone} 주차 문의</span>
@@ -3853,6 +3934,34 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* 다시 찾기 기준 고르기 (말로 못 할 때 버튼) */}
+      {searchBasePrompt && (
+        <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="searchbase-title">
+          <section className="modal-sheet">
+            <div className="sheet-handle" />
+            <h2 id="searchbase-title" className="modal-sheet__title">
+              어디 근처로 찾을까요?
+            </h2>
+            <button type="button" className="btn-primary" onClick={() => void runSearchBase('last')}>
+              {searchBasePrompt} 근처
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => void runSearchBase('current')}>
+              지금 위치 근처
+            </button>
+            <button
+              type="button"
+              className="btn-recessed"
+              onClick={() => {
+                stopAllVoice()
+                setSearchBasePrompt(null)
+              }}
+            >
+              닫기
+            </button>
+          </section>
+        </div>
+      )}
 
       {/* ⑥ 저장 시트 */}
       {screen === 'save_sheet' && saveCandidateLot && (
