@@ -584,6 +584,8 @@ export default function App() {
   const storeChoiceAttemptRef = useRef<number>(0)
   const searchBaseAttemptRef = useRef<number>(0)
   // 다른 앱에서 돌아온 시각. 돌아온 뒤 몇 분 동안은 다른 앱이 마이크를 쥐고 있을 수 있다 (11/04 실측: 약 5분 뒤에야 정상)
+  // 직전 듣기가 "켜졌는데 소리 0"으로 끝났는지 (다음 터치에서 마이크 깨우기 시도)
+  const lastListenSilentRef = useRef<boolean>(false)
   const lastReturnFromAppAtRef = useRef<number>(RETURNING_AFTER_RELOAD ? Date.now() : 0)   // 새로 연 복귀 페이지도 "방금 돌아옴"으로
   const lastSearchBaseLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
   const lastVisitedLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
@@ -995,6 +997,7 @@ export default function App() {
           stopListenRef.current = null
           setFurMode('idle')
           setHighlightMic(true)
+          lastListenSilentRef.current = true
           const sinceReturnMs = Date.now() - lastReturnFromAppAtRef.current
           if (lastReturnFromAppAtRef.current > 0 && sinceReturnMs < 10 * 60 * 1000) {
             // 다른 앱(카카오맵)에서 돌아온 지 얼마 안 됐으면 그 앱이 아직 마이크를 쥐고 있을 가능성이 크다
@@ -1014,6 +1017,7 @@ export default function App() {
       stopListenRef.current = listen({
         // 말소리가 들리기 시작하면 무응답 종료 타이머를 끈다 (아이폰은 말이 끝나야 결과가 온다)
         onSpeechStart: () => {
+          lastListenSilentRef.current = false
           clearNoSoundTimer()
           clearFollowupSilenceTimer()
         },
@@ -1154,6 +1158,25 @@ export default function App() {
       }
       lastMicStopAtRef.current = 0
       setHighlightMic(false)
+      if (lastListenSilentRef.current && navigator.mediaDevices?.getUserMedia) {
+        // 실험(11/04): 카카오맵 길안내에 다녀온 뒤 듣기가 계속 무음일 때, 이 터치로 마이크 장치를 직접 열어
+        // 아이폰 소리 장치를 우리 쪽으로 다시 가져오게 해 본다. 열자마자 닫고(인식과 겹치지 않게) 바로 듣기.
+        lastListenSilentRef.current = false
+        vlog('직전 듣기 무음 → 마이크 깨우기 시도')
+        navigator.mediaDevices
+          .getUserMedia({ audio: true })
+          .then((stream) => {
+            stream.getTracks().forEach((t) => t.stop())
+            vlog('마이크 깨우기: 열기 성공')
+          })
+          .catch((err: unknown) => {
+            vlog(`마이크 깨우기: 실패 ${(err as { name?: string })?.name ?? ''}`)
+          })
+          .finally(() => {
+            void startVoiceListen(ctx)
+          })
+        return
+      }
       void startVoiceListen(ctx)
     },
     [ensureFirstInteraction, showToast, speakMessage, startVoiceListen, stopAllVoice],
