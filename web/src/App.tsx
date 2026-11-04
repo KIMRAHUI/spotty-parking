@@ -655,10 +655,10 @@ export default function App() {
   }, [stopAllVoice])
 
   // 첫 마이크 탭에서 위치 요청(실패 시 강남역), 화면 꺼짐 방지 시작, 알림 권한 사전 획득
-  const ensureFirstInteraction = useCallback(() => {
+  const ensureFirstInteraction = useCallback((opts?: { skipSpeechUnlock?: boolean }) => {
     if (firstInteractionDoneRef.current) return
     firstInteractionDoneRef.current = true
-    unlockSpeech()
+    if (!opts?.skipSpeechUnlock) unlockSpeech()
     keepScreenOn()
     void requestNotificationPermissionEarly()
     if ('geolocation' in navigator) {
@@ -1121,18 +1121,16 @@ export default function App() {
       // 그래서 첫 터치는 질문을 들려주는 데 쓰고(이게 음성 잠금 해제), 바로 "마이크를 눌러 대답해 주세요"로 두 번째 터치를 받는다.
       // 그 뒤로는 다시 손 없이 이어진다. (일반적으로 앱을 처음 켠 경우는 기존대로 첫 터치에 바로 듣기)
       if (RETURNING_AFTER_RELOAD && !firstInteractionDoneRef.current) {
+        // 새로 연 페이지 첫 터치 (11/04 실측 정리):
+        //  - 같은 터치에 음성 잠금 해제 + 듣기 → 듣기 무음
+        //  - 먼저 말하고 자동 듣기 → 자동 듣기 무음
+        //  → 질문은 이미 카드에 보이므로 말하지 않고, 이 터치로 바로 듣기만 한다 (잠금 해제는 건너뜀)
         stopAllVoice()
+        ensureFirstInteraction({ skipSpeechUnlock: true })
+        vlog('새로 연 뒤 첫 터치 → 바로 듣기 (말하기 잠금 해제 생략)')
+        lastMicStopAtRef.current = 0
         setHighlightMic(false)
-        ensureFirstInteraction()
-        const retry = retryPromptRef.current
-        const prompt = retry ? `${retry.name} 근처, 지금 위치 근처 중에 말씀해 주세요.` : '네, 말씀하세요.'
-        vlog('새로 연 뒤 첫 터치 → 질문을 들려주고 손 없이 듣기')
-        speakMessage(prompt, () => {
-          window.setTimeout(() => {
-            if (textSheetOpenRef.current) return
-            void startVoiceListen(ctx, { silentPermissionError: true, handsFree: true })
-          }, 300)
-        })
+        void startVoiceListen(ctx)
         return
       }
       const now = Date.now()
@@ -1151,7 +1149,7 @@ export default function App() {
       setHighlightMic(false)
       void startVoiceListen(ctx)
     },
-    [ensureFirstInteraction, showToast, speakMessage, startVoiceListen, stopAllVoice],
+    [ensureFirstInteraction, showToast, startVoiceListen, stopAllVoice],
   )
 
   const startRetryFlow = useCallback(
@@ -2613,7 +2611,22 @@ export default function App() {
             className="app-header__title"
             style={{ cursor: 'pointer' }}
             onClick={() => {
-              // 로고(제목)를 누르면 어느 화면에서든 음성 안내(홈)로 (11/04 사용자 요청)
+              if (screen === 'settings') {
+                // 숨은 스위치: 설정 화면 제목을 2초 안에 5번 누르면 개발자 모드 켜기/끄기 (설정에서는 홈 이동 안 함)
+                const now = Date.now()
+                const taps = devTapRef.current.filter((t) => now - t < 2000)
+                taps.push(now)
+                devTapRef.current = taps
+                if (taps.length >= 5) {
+                  devTapRef.current = []
+                  const next = !devMode
+                  setDevMode(next)
+                  setDevModeState(next)
+                  showToast(next ? '개발자 모드를 켰어요' : '개발자 모드를 껐어요')
+                }
+                return
+              }
+              // 로고(제목)를 누르면 다른 화면에서는 음성 안내(홈)로 (11/04 사용자 요청)
               if (screen === 'home') return
               stopAllVoice()
               setFurMode('idle')
@@ -3530,24 +3543,7 @@ export default function App() {
                 {/* 모델 상태 및 다운로드 정보 */}
                 <div className="setting-block">
                   <div className="setting-block__row">
-                    <span
-                      className="setting-block__label"
-                      onClick={() => {
-                        // 숨은 스위치: 모델 카드 이름을 2초 안에 5번 누르면 개발자 모드 켜기/끄기
-                        // (홈 화면 앱은 주소에 ?dev=1 을 붙일 수 없어 진단 기록을 보려면 필요. 제목은 홈 이동으로 바뀜)
-                        const now = Date.now()
-                        const taps = devTapRef.current.filter((t) => now - t < 2000)
-                        taps.push(now)
-                        devTapRef.current = taps
-                        if (taps.length >= 5) {
-                          devTapRef.current = []
-                          const next = !devMode
-                          setDevMode(next)
-                          setDevModeState(next)
-                          showToast(next ? '개발자 모드를 켰어요' : '개발자 모드를 껐어요')
-                        }
-                      }}
-                    >
+                    <span className="setting-block__label">
                       {devMode ? 'Gemma-3-270m LoRA v2' : 'Spotty'}
                     </span>
                     <span className="setting-block__value" style={{ fontWeight: 600 }}>

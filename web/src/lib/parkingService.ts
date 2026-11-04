@@ -213,9 +213,10 @@ export interface GeocodeData {
   categoryGroupCode?: string
 }
 
-export async function fetchGeocode(query: string): Promise<GeocodeData | null> {
+export async function fetchGeocode(query: string, near?: GeoPoint): Promise<GeocodeData | null> {
   try {
-    const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`)
+    const nearParam = near ? `&lat=${near.lat}&lng=${near.lng}` : ''
+    const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}${nearParam}`)
     if (!res.ok) return null
     const data = await res.json()
     if (!data || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
@@ -261,7 +262,9 @@ export async function search(
 
   if (byPlace) {
     const geocodeQuery = byArea ? `${byArea} ${byPlace}` : byPlace
-    const geo = await fetchGeocode(geocodeQuery)
+    // 지역도 지점("○○점")도 없이 상호만 말하면 ("스타벅스") 지금 위치에서 가장 가까운 지점을 찾는다
+    const brandOnly = !byArea && !/(점|지점|본점)$/.test(byPlace.replace(/\s+/g, ''))
+    const geo = await fetchGeocode(geocodeQuery, brandOnly ? (opts.originOverride ?? origin) : undefined)
     if (geo) {
       const storeName = geo.name || byPlace
       const region = geo.address.split(/\s+/).slice(0, 2).join(' ')

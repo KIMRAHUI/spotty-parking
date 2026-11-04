@@ -87,6 +87,8 @@ export function findPlace(text: string): string | null {
 }
 
 const EXCLUDED_AREAS = new Set([
+  '위치',
+  '현위치',
   '여기',
   '지금',
   '내',
@@ -166,6 +168,21 @@ export function extractQuery(text: string): ParkingQuery {
       !/^[0-9]+$/.test(mPlace[1])
     ) {
       place = mPlace[1]
+    }
+  }
+  // 지명도 접미사도 없는 가게 이름: "미남장어 수성점 주차장 찾아줘" → "미남장어 수성점" (11/04)
+  // 문장 맨 앞부터 "주차장/주차" 앞까지를 가게 이름 후보로 보고, 조건어·앱 명령이면 버린다.
+  if (!place && !detectedArea) {
+    const mHead = t.match(/^(.{2,24}?)\s*(?:의\s*)?(?:전용\s*)?(?:주차장|주차)/)
+    const cand = mHead?.[1]?.trim().replace(/\s*(근처|주변|부근|앞|옆|쪽|에|에서)$/, '').trim()
+    if (
+      cand &&
+      cand.replace(/\s+/g, '').length >= 2 &&
+      !/공영|민영|사설|무료|유료|지하|노상|노외|기계식|근처|주변|부근|가까|저렴|싼|싸|시간|자리|빈|넓|큰|작은|실내|야외|지상|공공|시영|구영|다른|딴|다시|좋은|괜찮|제일|가장|내|우리|저장|여기|거기|지금|현\s*위치|아까|이\s*근처|모든|아무|원|만원|천원|분|번/.test(cand) &&
+      !/[한운은는던을를]$/.test(cand) &&
+      !/^[0-9\s]+$/.test(cand)
+    ) {
+      place = cand
     }
   }
   const fee = parseFeePerHour(t)

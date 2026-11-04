@@ -16,7 +16,15 @@ export interface GeocodeResult {
   categoryGroupCode: string
 }
 
-export async function geocodeKeyword(query: string): Promise<GeocodeResult | null> {
+/**
+ * 카카오 키워드 검색 첫 결과.
+ * near 를 주면 그 위치에서 가까운 순으로 찾는다 ("스타벅스"처럼 지점 없이 말한 상호 → 가장 가까운 지점, 반경 20km).
+ * 가까운 결과 중 이름에 검색어가 들어간 곳을 먼저 고르고, 20km 안에 없으면 위치 없이 다시 찾는다.
+ */
+export async function geocodeKeyword(
+  query: string,
+  near?: { lat: number; lng: number },
+): Promise<GeocodeResult | null> {
   const restKey = getServerEnv('KAKAO_REST_KEY')
   if (!restKey) {
     console.warn('[server:geocode] KAKAO_REST_KEY 환경변수가 설정되지 않았습니다.')
@@ -29,7 +37,13 @@ export async function geocodeKeyword(query: string): Promise<GeocodeResult | nul
   try {
     const url = new URL('https://dapi.kakao.com/v2/local/search/keyword.json')
     url.searchParams.set('query', trimmed)
-    url.searchParams.set('size', '1')
+    url.searchParams.set('size', near ? '5' : '1')
+    if (near) {
+      url.searchParams.set('x', String(near.lng))
+      url.searchParams.set('y', String(near.lat))
+      url.searchParams.set('radius', '20000')
+      url.searchParams.set('sort', 'distance')
+    }
 
     const res = await fetch(url.toString(), {
       headers: {
@@ -57,8 +71,10 @@ export async function geocodeKeyword(query: string): Promise<GeocodeResult | nul
       }>
     }
 
-    const doc = data.documents?.[0]
-    if (!doc) return null
+    const docs = data.documents ?? []
+    const key = trimmed.replace(/\s+/g, '')
+    const doc = near ? (docs.find((d) => d.place_name.replace(/\s+/g, '').includes(key)) ?? docs[0]) : docs[0]
+    if (!doc) return near ? geocodeKeyword(query) : null
 
     const lat = parseFloat(doc.y)
     const lng = parseFloat(doc.x)

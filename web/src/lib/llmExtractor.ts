@@ -565,6 +565,10 @@ export async function extractQuerySmart(
     }
 
     const parsed = parseLlmOutput(llmRes.rawOutput);
+    // 모델이 가게 이름을 놓쳤고 지역도 없는데 규칙이 가게 이름을 찾았으면 보탠다 ("미남장어 수성점 주차장")
+    if (parsed && parsed.intent === 'search_parking' && !parsed.place_name && !parsed.area && ruleResult.place_name) {
+      parsed.place_name = ruleResult.place_name;
+    }
     if (parsed) {
       saveRecentQueryLog({
         id: `q_${Date.now()}`,

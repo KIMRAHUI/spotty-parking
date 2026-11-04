@@ -29,7 +29,10 @@ export default async function handler(
       return
     }
 
-    const result = await geocodeKeyword(q)
+    const lat = parseFloat(fullUrl.searchParams.get('lat') || '')
+    const lng = parseFloat(fullUrl.searchParams.get('lng') || '')
+    const near = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined
+    const result = await geocodeKeyword(q, near)
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.statusCode = 200
     res.end(JSON.stringify(result))
