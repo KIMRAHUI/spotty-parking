@@ -243,6 +243,23 @@ export const ORDINALS: [RegExp, number][] = [
   [/세\s*번째|3\s*번|삼\s*번/, 2],
 ]
 
+/**
+ * "미남장어 수성점 안내해줘", "스타벅스로 가줘" 처럼 주차라는 말 없이 가고 싶은 곳만 말한 경우의 장소 이름.
+ * 앱 명령(번호, 거기, 길안내 시작, 다른 곳, 내 주차장, 집·회사)은 장소로 보지 않는다. 없으면 null.
+ */
+export function extractDestinationPlace(text: string): string | null {
+  const t = text.replace(/\s+/g, ' ').trim()
+  const m = t.match(/^(.{2,24}?)\s*(?:으로|로|에)?\s*(?:안내|가\s*줘|가자|갈래|가고\s*싶|길\s*찾|데려다|가는\s*길)/)
+  const cand = m?.[1]?.trim().replace(/으$/, '')   // "집으로" → "집으" 로 잘리는 것 보정
+  if (!cand || cand.replace(/\s+/g, '').length < 1) return null
+  if (
+    /번|번째|거기|여기|저기|그쪽|이쪽|그\s*곳|이\s*곳|길\s*안내|시작|다른|딴|다시|내\s*주차장|우리\s*집|^집$|집으로|회사|주차장|지도|목록|처음|홈|아까|지금|현\s*위치|근처|주변/.test(cand)
+  )
+    return null
+  if (/[한운은는던을를]$/.test(cand)) return null
+  return cand
+}
+
 /** 결과를 보여준 뒤의 짧은 대답("응", "첫 번째로 안내해줘")을 해석한다. */
 export function parseFollowUp(text: string): FollowUp | null {
   const t = text.trim()

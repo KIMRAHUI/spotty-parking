@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import FurBall, { type FurBallMode } from './components/FurBall'
 import LoadingSplash from './components/LoadingSplash'
 import MapCanvas from './components/MapCanvas'
-import { extractQuery, parseFollowUp, ORDINALS } from './lib/extract'
+import { extractQuery, extractDestinationPlace, parseFollowUp, ORDINALS } from './lib/extract'
 import {
   extractQuerySmart,
   getLlmStatus,
@@ -2011,6 +2011,17 @@ export default function App() {
         // 화면 카드는 ruleRes.summary (조례 원문 인용), 음성(TTS)은 ruleRes.spokenSummary (100분의 50 -> 50% 등 간결한 1문장)
         speakMessage(ruleRes.spokenSummary || ruleRes.summary)
         return
+      }
+
+      // "미남장어 수성점 안내해줘"처럼 주차라는 말 없이 갈 곳만 말하면, 그곳의 주차장을 찾는다 (11/04)
+      if (q.intent === 'out_of_scope') {
+        const dest = extractDestinationPlace(text)
+        if (dest) {
+          vlog(`목적지만 말함 → 가게 주차장 찾기: ${dest}`)
+          q.intent = 'search_parking'
+          q.place_name = dest
+          q.area = null
+        }
       }
 
       if (q.intent === 'out_of_scope') {
