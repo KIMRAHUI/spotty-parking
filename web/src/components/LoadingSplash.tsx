@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
  * AI 모델을 메모리에 올리는 동안 보여 주는 가벼운 로딩 화면.
  * 3D 털공(Three.js) 대신 같은 털공 그림(furball-512.png) + CSS 애니메이션만 써서,
  * 폰의 계산 자원을 모델 불러오기에 양보한다. 털공이 통통 튀면서 데굴데굴 굴러간다.
- * 글자는 없고(11/04), 털공이 굴러가는 바닥 선이 진행 정도에 따라 채워진다 (막대를 따로 두지 않음).
+ * 털공이 굴러가는 바닥 선이 진행 정도에 따라 채워지고(막대를 따로 두지 않음), 아래에 로고와 같은 글꼴로 "Spotty 로딩 중" 한 줄 (11/04).
  *
  * 막대 계산: 파일 받기/읽기 진행률(0~100)은 막대의 앞 60%를 채운다.
  * 파일을 다 읽은 뒤 메모리에 올리는 단계(약 1분)는 진행률을 알 수 없어서,
@@ -54,6 +54,7 @@ export default function LoadingSplash({ progress }: LoadingSplashProps) {
           <div className="loading-splash__ground-fill" style={{ width: `${pct}%` }} />
         </div>
       </div>
+      <p className="loading-splash__label">Spotty 로딩 중</p>
     </div>
   )
 }

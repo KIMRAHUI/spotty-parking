@@ -2374,3 +2374,12 @@ html.dark .bottom-nav {
     transition: none;
   }
 }
+
+/* 로딩 문구: 상단 로고(.app-header__title)와 같은 글꼴·굵기·자간 */
+.loading-splash__label {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
