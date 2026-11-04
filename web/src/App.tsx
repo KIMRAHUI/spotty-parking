@@ -584,7 +584,7 @@ export default function App() {
   const storeChoiceAttemptRef = useRef<number>(0)
   const searchBaseAttemptRef = useRef<number>(0)
   // 다른 앱에서 돌아온 시각. 돌아온 뒤 몇 분 동안은 다른 앱이 마이크를 쥐고 있을 수 있다 (11/04 실측: 약 5분 뒤에야 정상)
-  const lastReturnFromAppAtRef = useRef<number>(0)
+  const lastReturnFromAppAtRef = useRef<number>(RETURNING_AFTER_RELOAD ? Date.now() : 0)   // 새로 연 복귀 페이지도 "방금 돌아옴"으로
   const lastSearchBaseLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
   const lastVisitedLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
   const rafLevelSyncRef = useRef<number>(0)
