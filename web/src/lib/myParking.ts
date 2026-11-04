@@ -23,8 +23,26 @@ import {
   loadStaticLots,
   loadPlaceDictionary,
   fetchRealtimeMap,
+  fetchGeocode,
   DEFAULT_ORIGIN,
 } from './parkingService'
+
+/**
+ * 공공데이터에 없는 저장 주차장(카카오 검색 결과)의 좌표. 저장 기록에는 좌표가 없어서 주소(없으면 이름)로 찾아 둔다.
+ * (11/04: 예전에는 destCell 의 칸 번호를 위도·경도로 착각해 거리 14,023km, 지도 깨짐, 카카오맵 도착지 비어 있음)
+ */
+const favCoordCache = new Map<string, { lat: number; lng: number }>()
+
+export async function prefetchFavoriteCoords(favorites: Favorite[], staticLots: ParkingLot[]): Promise<void> {
+  const staticIds = new Set(staticLots.map((l) => l.id))
+  const targets = favorites.filter((f) => !staticIds.has(f.lotId) && !favCoordCache.has(f.lotId))
+  await Promise.all(
+    targets.map(async (f) => {
+      const geo = (f.address ? await fetchGeocode(f.address) : null) ?? (await fetchGeocode(f.name))
+      if (geo) favCoordCache.set(f.lotId, { lat: geo.lat, lng: geo.lng })
+    }),
+  )
+}
 import { findPlace, toJamo, similarity, PLACES } from './extract'
 
 export const MY_PARKING_REGEX =
@@ -119,14 +137,21 @@ export function enrichFavoriteToRankedLot(
     }
   }
 
-  // 정제 데이터에 없는 경우 폴백: destCell 또는 DEFAULT_ORIGIN 좌표 사용
+  // 정제 데이터에 없는 경우: 주소·이름으로 찾아 둔 좌표 → 없으면 destCell(칸 번호)을 좌표로 되돌린 값(검색했던 목적지 근처) → 기본 위치
+  // destCell 은 "위도/0.00135 : 경도/0.0017" 을 반올림한 칸 번호라서 그대로 위도·경도로 쓰면 안 된다.
   let fallbackLat = DEFAULT_ORIGIN.lat
   let fallbackLng = DEFAULT_ORIGIN.lng
-  if (fav.destCell && fav.destCell.includes(':')) {
+  const cached = favCoordCache.get(fav.lotId)
+  if (cached) {
+    fallbackLat = cached.lat
+    fallbackLng = cached.lng
+  } else if (fav.destCell && fav.destCell.includes(':')) {
     const [cLat, cLng] = fav.destCell.split(':').map(Number)
-    if (!isNaN(cLat) && !isNaN(cLng) && cLat > 30 && cLng > 120) {
-      fallbackLat = cLat
-      fallbackLng = cLng
+    const lat = cLat * 0.00135
+    const lng = cLng * 0.0017
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat > 30 && lat < 45 && lng > 120 && lng < 135) {
+      fallbackLat = lat
+      fallbackLng = lng
     }
   }
 
@@ -138,14 +163,15 @@ export function enrichFavoriteToRankedLot(
     address: fav.address,
     lat: fallbackLat,
     lng: fallbackLng,
-    operator: '공영',
+    operator: '민영',
     kind: '노외',
     feePerHour: 0,
     feeUnknown: true,
     freeBaseMinutes: 0,
-    open24h: true,
-    openTime: '0000',
-    closeTime: '2400',
+    open24h: false,   // 모르는 운영시간을 24시간으로 지어내지 않는다
+    openTime: '',
+    closeTime: '',
+    isNearbyKakao: true,
     realtime: null,
     distanceM: dist,
     favorite: true,
@@ -208,6 +234,8 @@ export async function processMyParkingRequest(
     providedPlaceDict ? Promise.resolve(providedPlaceDict) : loadPlaceDictionary(),
     providedRealtimeMap ? Promise.resolve(providedRealtimeMap) : fetchRealtimeMap(),
   ])
+  // 공공데이터에 없는 저장 주차장 좌표를 먼저 찾아 둔다 (테스트처럼 데이터를 넘겨받은 경우는 생략)
+  if (!providedStaticLots) await prefetchFavoriteCoords(favorites, staticLots)
 
   // [3] "도곡초교 주차장으로 가줘" 등 저장 목록 내 특정 주차장 이름 매칭
   const nameMatches = matchSavedLotsByName(text, favorites)
