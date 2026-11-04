@@ -2338,3 +2338,21 @@ html.dark .bottom-nav {
     box-shadow: var(--shadow-floating), 0 0 0 4px rgba(234, 88, 12, 0.45);
   }
 }
+
+/* 작은 폰(아이폰 SE 등): 복귀 카드가 버튼 3개라 길어져 마이크·버튼이 하단 탭에 가리지 않도록 간격을 줄인다 */
+@media (max-height: 780px) {
+  .home-screen:has(.retry-route-card) .wave-bars {
+    margin-top: 4px;
+    height: 12px;
+  }
+  .retry-route-card {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+  .retry-route-card__actions .btn-primary,
+  .retry-route-card__actions .btn-secondary {
+    min-height: 46px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}

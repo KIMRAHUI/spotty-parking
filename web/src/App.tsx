@@ -1161,7 +1161,11 @@ export default function App() {
       }
       lastMicStopAtRef.current = 0
       setHighlightMic(false)
-      if (lastListenSilentRef.current && navigator.mediaDevices?.getUserMedia) {
+      // 다른 앱에서 돌아온 지 10분 안일 때만 (평소에 사용자가 그냥 말을 안 해서 무음이었던 경우엔 하지 않는다:
+      // getUserMedia 는 처음 쓸 때 마이크 권한 창이 따로 뜰 수 있고, 인식 시작이 터치 직후에서 밀린다)
+      const recentlyReturned =
+        lastReturnFromAppAtRef.current > 0 && Date.now() - lastReturnFromAppAtRef.current < 10 * 60 * 1000
+      if (lastListenSilentRef.current && recentlyReturned && navigator.mediaDevices?.getUserMedia) {
         // 실험(11/04): 카카오맵 길안내에 다녀온 뒤 듣기가 계속 무음일 때, 이 터치로 마이크 장치를 직접 열어
         // 아이폰 소리 장치를 우리 쪽으로 다시 가져오게 해 본다. 열자마자 닫고(인식과 겹치지 않게) 바로 듣기.
         lastListenSilentRef.current = false
@@ -2727,7 +2731,7 @@ export default function App() {
               <FurBall
                 mode={furMode === 'listening' ? 'listening' : 'idle'}
                 level={furLevel}
-                size={retryPrompt ? 176 : 220}
+                size={retryPrompt ? (window.innerHeight < 780 ? 84 : 176) : 220}   // 작은 폰(SE 등)에서 복귀 카드 버튼 3개와 마이크가 하단 탭에 가리지 않게
               />
 
               <div className="wave-bars" aria-hidden="true">
