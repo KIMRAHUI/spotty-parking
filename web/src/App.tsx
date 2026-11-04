@@ -1329,6 +1329,40 @@ export default function App() {
     setScreen('satisfaction')
   }, [searchResult, stopAllVoice])
 
+  /** 마지막으로 안내한 곳의 좌표 (예전 기록에 좌표가 없으면 검색 결과·최근 선택에서 찾는다) */
+  const resolveLastLot = useCallback(
+    (pending: PendingRoute | null): { id: string; name: string; lat: number; lng: number } | null => {
+      if (pending?.lat && pending?.lng) return { id: pending.lotId, name: pending.name, lat: pending.lat, lng: pending.lng }
+      const id = pending?.lotId ?? lastVisitedLotRef.current?.id ?? null
+      const inResults = id ? searchResultRef.current?.lots.find((l) => l.id === id) : undefined
+      if (inResults) return { id: inResults.id, name: inResults.name, lat: inResults.lat, lng: inResults.lng }
+      return lastVisitedLotRef.current
+    },
+    [],
+  )
+
+  /**
+   * 마지막 안내 장소가 지금 위치(GPS)와 300m 넘게 떨어져 있으면
+   * "마지막으로 안내한 ○○ 근처로 찾을까요, 지금 위치 근처로 찾을까요?"를 묻고 true.
+   * 가깝거나 기록이 없으면 false (호출한 쪽이 지금 위치 기준으로 바로 찾는다).
+   */
+  const askSearchBaseIfFar = useCallback(
+    (pending: PendingRoute | null): boolean => {
+      const lastLot = resolveLastLot(pending)
+      if (!lastLot || !userLocation) return false
+      const dist = distanceM(userLocation, { lat: lastLot.lat, lng: lastLot.lng })
+      vlog(`다시찾기 기준 판단: ${lastLot.name} 까지 ${Math.round(dist)}m`)
+      if (dist <= 300) return false
+      lastSearchBaseLotRef.current = lastLot
+      searchBaseAttemptRef.current = 0
+      speakMessage(`마지막으로 안내한 ${lastLot.name} 근처로 찾을까요, 지금 위치 근처로 찾을까요?`, () =>
+        listenAfterSpeech('searchbase'),
+      )
+      return true
+    },
+    [listenAfterSpeech, resolveLastLot, speakMessage, userLocation],
+  )
+
   const handleUserUtterance = useCallback(
     async (rawText: string, ctx: ListenContext) => {
       const text = rawText.trim()
@@ -1523,6 +1557,10 @@ export default function App() {
         ) {
           const excludeIdToUse = pending?.lotId ?? lastVisitedLotId
           setRetryPrompt(null)
+          if (askSearchBaseIfFar(pending ?? null)) {
+            writePendingRoute(null)
+            return
+          }
           writePendingRoute(null)
           const smartRetry = await extractQuerySmart(text)
           setLastQuerySource(smartRetry.source)
@@ -1545,22 +1583,8 @@ export default function App() {
       const againRule = isSearchAgain ? extractQuery(text) : null
       if (isSearchAgain && !againRule?.area && !againRule?.place_name && !activeRetry && ctx !== 'retry') {
         const pending = readPendingRoute()
-        const lastLot =
-          pending && pending.lat && pending.lng
-            ? { id: pending.lotId, name: pending.name, lat: pending.lat, lng: pending.lng }
-            : lastVisitedLotRef.current
-        const curPos = userLocation ?? searchResultRef.current?.center ?? origin
-        const dist = lastLot ? distanceM(curPos, { lat: lastLot.lat, lng: lastLot.lng }) : 0
-
-        if (lastLot && dist > 300) {
-          lastSearchBaseLotRef.current = lastLot
-          searchBaseAttemptRef.current = 0
-          speakMessage(
-            `마지막으로 안내한 ${lastLot.name} 근처로 찾을까요, 지금 위치 근처로 찾을까요?`,
-            () => listenAfterSpeech('searchbase'),
-          )
-          return
-        }
+        const lastLot = resolveLastLot(pending)
+        if (askSearchBaseIfFar(pending)) return
 
         // 300m 이내이거나 마지막 주차장 기록이 없으면 현재 위치 기준으로 바로 재검색
         const retryQuery: ParkingQuery = {
@@ -1869,10 +1893,11 @@ export default function App() {
       stopAllVoice,
       listenAfterSpeech,
       startNavByVoice,
+      askSearchBaseIfFar,
+      resolveLastLot,
       favorites,
       pendingAreaSearch,
       userLocation,
-      origin,
     ],
   )
 
@@ -3236,8 +3261,8 @@ export default function App() {
 
               <div className="segmented my-fav-tabs" role="tablist" aria-label="저장한 곳 종류">
                 {([
-                  ['store', `가게 ${storeFavorites.length}`],
-                  ['lot', `주차장 ${lotFavorites.length}`],
+                  ['store', '가게'],
+                  ['lot', '주차장'],
                 ] as const).map(([key, label]) => (
                   <button
                     key={key}
