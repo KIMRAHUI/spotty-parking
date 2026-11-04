@@ -124,13 +124,22 @@ function getDeviceInfo() {
   return { hasGpu, osVer, memStr }
 }
 
-type ListenContext = 'initial' | 'followup' | 'retry' | 'navconfirm' | 'navigating'
+type ListenContext =
+  | 'initial'
+  | 'followup'
+  | 'retry'
+  | 'navconfirm'
+  | 'navigating'
+  | 'storechoice'
+  | 'searchbase'
 
 interface PendingRoute {
   lotId: string
   name: string
   startedAt: string
   asked?: boolean
+  lat?: number
+  lng?: number
 }
 
 const PENDING_ROUTE_KEY = 'vc.pendingRoute'
@@ -362,6 +371,44 @@ function SpinnerIcon({ size = 20 }: { size?: number }) {
   )
 }
 
+function PhoneIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+    </svg>
+  )
+}
+
+function InfoIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="16" x2="12" y2="12" />
+      <line x1="12" y1="8" x2="12.01" y2="8" />
+    </svg>
+  )
+}
+
 const EXAMPLE_CHIPS_INITIAL = [
   '강남역 근처 공영주차장 찾아줘',
   '역삼역 근처 시간당 3천원 이하 주차장',
@@ -418,6 +465,8 @@ export default function App() {
   const [textDraft, setTextDraft] = useState<string>('')
 
   const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false)
+  // MY 저장 목록 탭: 왼쪽 가게, 오른쪽 주차장 (가게는 lotId 가 'store-' 로 시작)
+  const [myFavTab, setMyFavTab] = useState<'store' | 'lot'>('lot')
   const [pcLocationConfirmOpen, setPcLocationConfirmOpen] = useState<boolean>(false)
   const [devMode, setDevModeState] = useState<boolean>(() => getDevMode())
   const [userSession, setUserSession] = useState<UserSession>({ loggedIn: false })
@@ -475,8 +524,12 @@ export default function App() {
   const isNavigatingRef = useRef(false)
   // 길안내 중 "다른 주차장 찾아줘"/"도착했어"를 들었을 때, 우리 앱으로 돌아오면 처리할 일
   const altRequestRef = useRef<'alt' | 'arrived' | null>(null)
-  const startNavRef = useRef<(mode: 'auto' | 'manual', triggeredByVoice?: boolean) => void>(() => {})
+  const startNavRef = useRef<(mode: 'auto' | 'manual', customDest?: { name: string; lat: number; lng: number }) => void>(() => {})
   const altSearchRef = useRef<() => void>(() => {})
+  const storeChoiceAttemptRef = useRef<number>(0)
+  const searchBaseAttemptRef = useRef<number>(0)
+  const lastSearchBaseLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
+  const lastVisitedLotRef = useRef<{ id: string; name: string; lat: number; lng: number } | null>(null)
   const rafLevelSyncRef = useRef<number>(0)
   const pulseValueRef = useRef<number>(0)
 
@@ -787,7 +840,12 @@ export default function App() {
       setDebugLine(`듣기 시작: ${ctx}${opts?.attempt ? ` (재시도 ${opts.attempt})` : ''}`)
       const attempt = opts?.attempt ?? 0
       // 말이 없어 끊겨도 자연스럽게 이어지도록 자동으로 다시 듣는다 (길안내 중에는 계속)
-      const maxAttempts = ctx === 'navigating' ? 100000 : ctx === 'followup' || ctx === 'navconfirm' ? 2 : 0
+      const maxAttempts =
+        ctx === 'navigating'
+          ? 100000
+          : ctx === 'followup' || ctx === 'navconfirm' || ctx === 'storechoice' || ctx === 'searchbase'
+            ? 2
+            : 0
       let errored = false
       const restartIfWanted = () => {
         if (gen !== listenGenRef.current || attempt >= maxAttempts || textSheetOpenRef.current) return
@@ -841,10 +899,10 @@ export default function App() {
         })
       }
 
-      if (ctx === 'followup' && attempt === 0) {
+      if ((ctx === 'followup' || ctx === 'storechoice' || ctx === 'searchbase') && attempt === 0) {
         clearFollowupSilenceTimer()
         followupSilenceTimerRef.current = window.setTimeout(() => {
-          console.log('[App] followup 무응답 -> 듣기 조용히 종료 (idle)')
+          console.log(`[App] ${ctx} 무응답 -> 듣기 조용히 종료 (idle)`)
           vlog('15초 무응답 종료')
           followupSilenceTimerRef.current = null
           listenGenRef.current += 1
@@ -1133,9 +1191,9 @@ export default function App() {
    * 말로 길안내 시작. 아이폰은 터치 없이 카카오맵을 못 여는 경우가 있어,
    * 2.5초 뒤에도 우리 화면이 그대로면 버튼 누르기로 안내한다.
    */
-  const startNavByVoice = useCallback(() => {
+  const startNavByVoice = useCallback((customDest?: { name: string; lat: number; lng: number }) => {
     vlog('음성으로 길안내 시작 시도')
-    startNavRef.current('auto', true)
+    startNavRef.current('auto', customDest)
     window.setTimeout(() => {
       if (document.visibilityState !== 'visible') return   // 카카오맵으로 넘어감
       vlog('카카오맵 안 열림 → 버튼 안내')
@@ -1148,14 +1206,25 @@ export default function App() {
   }, [speakMessage, stopAllVoice])
 
   const runSearchAndSpeak = useCallback(
-    async (q: ParkingQuery, excludeLotId: string | null) => {
-      const areaLabel = q.area ?? '현위치'
+    async (
+      q: ParkingQuery,
+      excludeLotId: string | null,
+      opts: { originOverride?: GeoPoint } = {},
+    ) => {
+      const areaLabel = q.place_name
+        ? q.area
+          ? `${q.area} ${q.place_name}`
+          : q.place_name
+        : (q.area ?? '현위치')
       setScreen('thinking')
       setFurMode('thinking')
       setStatusMessage(`${areaLabel} 주변 탐색 중…`)
       setSpokenText('')
 
-      const res = await search(q, origin, { excludeId: excludeLotId })
+      const res = await search(q, origin, {
+        excludeId: excludeLotId,
+        originOverride: opts.originOverride,
+      })
       searchResultRef.current = res
       setSearchResult(res)
       setSelectedLotIndex(0)
@@ -1172,14 +1241,42 @@ export default function App() {
         return
       }
 
+      // [1] & [2] 가게/건물 이름 검색인 경우 처리
+      if (res.store) {
+        const queryStr = q.area ? `${q.area} ${q.place_name}` : (q.place_name ?? '')
+        vlog(`장소검색 ${queryStr} → ${res.store.name}`)
+        vlog(res.store.hasOwnLot ? '자체주차장 있음' : '자체주차장 없음')
+
+        if (!res.store.hasOwnLot) {
+          storeChoiceAttemptRef.current = 0
+          const question = res.store.phone
+            ? `${res.store.name} 자체 주차장은 확인이 안 돼요. 가게로 바로 안내할까요, 근처 주차장을 찾을까요?`
+            : `${res.store.name} 자체 주차장과 연락처를 확인할 수 없어요. 근처 주차장으로 안내할까요, 가게로 바로 갈까요?`
+          setScreen('results')
+          speakMessage(question, () => listenAfterSpeech('storechoice'))
+          return
+        }
+
+        // hasOwnLot === true: 자체 주차장 포함 안내
+        const first = res.lots[0]
+        const feeSummary =
+          res.isOutsideSeoul || first.feeUnknown
+            ? ''
+            : `, ${feePerHourText(first.feePerHour, false, first.freeBaseMinutes)}`
+        const tail = feeSummary || formatDistanceSpoken(first.distanceM)
+        const lastCode = tail.charCodeAt(tail.length - 1) - 0xac00
+        const ending = lastCode >= 0 && lastCode < 11172 && lastCode % 28 !== 0 ? '이에요' : '예요'
+        const speech = `${res.store.name} 주차장 포함 ${res.lots.length}곳 찾았어요. 1번 ${first.name}, ${formatDistanceSpoken(first.distanceM)}${feeSummary}${ending}. 몇 번으로 갈까요?`
+        setScreen('results')
+        speakMessage(speech, () => listenAfterSpeech('followup'))
+        return
+      }
+
       // 결과 안내는 짧게: 길면 사용자가 말이 끝나기 전에 마이크를 누르게 되고,
       // 아이폰은 털공 음성을 끊은 그 터치로는 마이크를 내주지 않는다 (11/03 아이폰 확인). 자세한 건 화면에.
       const speechParts: string[] = []
       if (res.geocoded) {
         speechParts.push(`${res.center.label} 기준이에요.`)
-      }
-      if (q.place_name) {
-        speechParts.push('가게 주차는 확인이 안 돼서 근처 주차장을 찾았어요.')
       }
       const first = res.lots[0]
       const feeSummary =
@@ -1310,6 +1407,102 @@ export default function App() {
         return
       }
 
+      // [2] 자체 주차장 없는 가게 검색 후 선택 ("가게로 바로 안내할까요, 근처 주차장을 찾을까요?")
+      if (ctx === 'storechoice') {
+        const activeRes = searchResultRef.current ?? searchResult
+        const store = activeRes?.store
+        // 전화번호가 있으면 "가게로 / 근처" 순서, 없으면 "근처 / 가게로" 순서로 물었다 → 1번·2번도 그 순서대로
+        const storeFirst = Boolean(store?.phone)
+        const saidFirst = /첫\s*번째|1\s*번|일\s*번|앞에\s*거/.test(text)
+        const saidSecond = /두\s*번째|2\s*번|이\s*번(?!에)|뒤에\s*거/.test(text)
+        const saidStore = /가게로|가게\s*앞|매장으로|거기로|바로\s*(가|안내)/.test(text)
+        const saidNearby = /근처|주차장|찾아/.test(text) && !saidStore
+        const speakNearby = () => {
+          if (!activeRes || activeRes.lots.length === 0) {
+            speakMessage('근처 주차장을 찾지 못했어요. 가게로 바로 안내할까요?', () => listenAfterSpeech('storechoice'))
+            return
+          }
+          const first = activeRes.lots[0]
+          const feeSummary =
+            activeRes.isOutsideSeoul || first.feeUnknown
+              ? ''
+              : `, ${feePerHourText(first.feePerHour, false, first.freeBaseMinutes)}`
+          const tail = feeSummary || formatDistanceSpoken(first.distanceM)
+          const lastCode = tail.charCodeAt(tail.length - 1) - 0xac00
+          const ending = lastCode >= 0 && lastCode < 11172 && lastCode % 28 !== 0 ? '이에요' : '예요'
+          speakMessage(
+            `근처 주차장 ${activeRes.lots.length}곳 찾았어요. 1번 ${first.name}, ${formatDistanceSpoken(first.distanceM)}${feeSummary}${ending}. 몇 번으로 갈까요?`,
+            () => listenAfterSpeech('followup'),
+          )
+        }
+        const goStore =
+          saidStore || (storeFirst ? saidFirst : saidSecond)
+        const goNearby = saidNearby || (storeFirst ? saidSecond : saidFirst)
+        if (goNearby && !saidStore) {
+          vlog('해석 storechoice/근처')
+          speakNearby()
+          return
+        }
+        if (goStore) {
+          vlog('해석 storechoice/가게')
+          if (store) startNavByVoice({ name: store.name, lat: store.lat, lng: store.lng })
+          return
+        }
+        if (storeChoiceAttemptRef.current === 0) {
+          storeChoiceAttemptRef.current = 1
+          speakMessage(
+            storeFirst ? '가게로 바로 안내할까요, 근처 주차장을 찾을까요?' : '근처 주차장으로 안내할까요, 가게로 바로 갈까요?',
+            () => listenAfterSpeech('storechoice'),
+          )
+          return
+        }
+        vlog('해석 storechoice/근처(기본)')
+        speakNearby()
+        return
+      }
+
+      // [4] "주차장 다시 찾아줘" 기준 위치 질문 ("마지막 안내한 주차장 근처 vs 지금 위치 근처")
+      if (ctx === 'searchbase') {
+        const lastLot = lastSearchBaseLotRef.current
+        if (/거기|아까|그\s*근처|그쪽|마지막|첫\s*번째|1\s*번/.test(text) || (lastLot && text.includes(lastLot.name))) {
+          vlog('해석 searchbase/last')
+          if (lastLot) {
+            const q: ParkingQuery = {
+              ...createDefaultParkingQuery(),
+              intent: 'search_parking',
+              exclude_current: true,
+            }
+            await runSearchAndSpeak(q, lastLot.id, { originOverride: { lat: lastLot.lat, lng: lastLot.lng } })
+            return
+          }
+        }
+        if (/지금|여기|현\s*위치|내\s*위치|두\s*번째|2\s*번/.test(text)) {
+          vlog('해석 searchbase/current')
+          const q: ParkingQuery = {
+            ...createDefaultParkingQuery(),
+            intent: 'search_parking',
+            near_me: true,
+            exclude_current: true,
+          }
+          await runSearchAndSpeak(q, lastLot?.id ?? null)
+          return
+        }
+        if (searchBaseAttemptRef.current === 0) {
+          searchBaseAttemptRef.current = 1
+          speakMessage('마지막 주차장 근처로 찾을까요, 지금 위치 근처로 찾을까요?', () => listenAfterSpeech('searchbase'))
+          return
+        }
+        vlog('해석 searchbase/current(기본)')
+        const q: ParkingQuery = {
+          ...createDefaultParkingQuery(),
+          intent: 'search_parking',
+          near_me: true,
+          exclude_current: true,
+        }
+        await runSearchAndSpeak(q, lastLot?.id ?? null)
+        return
+      }
+
       // 길안내 복귀 카드("다른 주차장 찾을까요?")에서의 응답 처리
       const activeRetry = retryPromptRef.current
       if (ctx === 'retry' || activeRetry) {
@@ -1345,6 +1538,39 @@ export default function App() {
         }
         // 그 외 새로운 목적지/질문을 말한 경우 retry 카드를 닫고 일반 질문으로 진행
         setRetryPrompt(null)
+      }
+
+      // [4] 일반 홈/결과 화면에서 "주차장 다시 찾아줘" 발화 감지
+      const isSearchAgain = /다시\s*찾|주차장\s*다시|다른\s*주차장/.test(text)
+      const againRule = isSearchAgain ? extractQuery(text) : null
+      if (isSearchAgain && !againRule?.area && !againRule?.place_name && !activeRetry && ctx !== 'retry') {
+        const pending = readPendingRoute()
+        const lastLot =
+          pending && pending.lat && pending.lng
+            ? { id: pending.lotId, name: pending.name, lat: pending.lat, lng: pending.lng }
+            : lastVisitedLotRef.current
+        const curPos = userLocation ?? searchResultRef.current?.center ?? origin
+        const dist = lastLot ? distanceM(curPos, { lat: lastLot.lat, lng: lastLot.lng }) : 0
+
+        if (lastLot && dist > 300) {
+          lastSearchBaseLotRef.current = lastLot
+          searchBaseAttemptRef.current = 0
+          speakMessage(
+            `마지막으로 안내한 ${lastLot.name} 근처로 찾을까요, 지금 위치 근처로 찾을까요?`,
+            () => listenAfterSpeech('searchbase'),
+          )
+          return
+        }
+
+        // 300m 이내이거나 마지막 주차장 기록이 없으면 현재 위치 기준으로 바로 재검색
+        const retryQuery: ParkingQuery = {
+          ...createDefaultParkingQuery(),
+          intent: 'search_parking',
+          near_me: true,
+          exclude_current: true,
+        }
+        await runSearchAndSpeak(retryQuery, lastLot ? lastLot.id : null)
+        return
       }
 
       // 결과 화면 후속 대답 해석 (parseFollowUp 및 "지도 보기")
@@ -1428,6 +1654,7 @@ export default function App() {
           setFeedbackOverrideLot(null)
           setSelectedLotIndex(targetIdx)
           setLastVisitedLotId(targetLot.id)
+          lastVisitedLotRef.current = { id: targetLot.id, name: targetLot.name, lat: targetLot.lat, lng: targetLot.lng }
           setHighlightNaviBtn(true)
           if (/안내|가자|가줘|출발|시작|길\s*찾/.test(text)) {
             startNavByVoice()
@@ -1454,6 +1681,7 @@ export default function App() {
           setFeedbackOverrideLot(null)
           setSelectedLotIndex(targetIdx)
           setLastVisitedLotId(targetLot.id)
+          lastVisitedLotRef.current = { id: targetLot.id, name: targetLot.name, lat: targetLot.lat, lng: targetLot.lng }
           setScreen('map')
           speakMessage(`${targetIdx + 1}번 ${targetLot.name} 위치를 지도에 표시했어요.`)
           return
@@ -1466,6 +1694,7 @@ export default function App() {
             setFeedbackOverrideLot(null)
             setSelectedLotIndex(targetIdx)
             setLastVisitedLotId(targetLot.id)
+            lastVisitedLotRef.current = { id: targetLot.id, name: targetLot.name, lat: targetLot.lat, lng: targetLot.lng }
             setScreen('map')
             setHighlightNaviBtn(true)
             if (/안내|가자|가줘|출발|길\s*찾/.test(text)) {
@@ -1523,7 +1752,8 @@ export default function App() {
 
       // 2) 내 주차장(저장한 주차장) 규칙 라우터 (AI 호출 전 우선 처리)
       const isExplicitMy = isMyParkingQuery(text)
-      const savedMatches = favorites.length > 0 ? matchSavedLotsByName(text, favorites) : []
+      const lotOnlyFavorites = favorites.filter((f) => !f.lotId.startsWith('store-'))
+      const savedMatches = lotOnlyFavorites.length > 0 ? matchSavedLotsByName(text, lotOnlyFavorites) : []
       const isDirectNameTarget =
         savedMatches.length > 0 &&
         savedMatches[0].score >= 0.78 &&
@@ -1538,7 +1768,7 @@ export default function App() {
 
         const routeRes = await processMyParkingRequest(
           text,
-          favorites,
+          lotOnlyFavorites,
           userLocation ?? DEFAULT_ORIGIN,
         )
 
@@ -1642,6 +1872,7 @@ export default function App() {
       favorites,
       pendingAreaSearch,
       userLocation,
+      origin,
     ],
   )
 
@@ -1766,8 +1997,11 @@ export default function App() {
 
   const currentLot: RankedLot | null =
     searchResult?.lots[selectedLotIndex] ?? searchResult?.lots[0] ?? null
-  const visibleFavorites = favorites.slice(0, myVisibleCount)
-  const hasMoreFavorites = favorites.length > myVisibleCount
+  const storeFavorites = favorites.filter((f) => f.lotId.startsWith('store-'))
+  const lotFavorites = favorites.filter((f) => !f.lotId.startsWith('store-'))
+  const tabFavorites = myFavTab === 'store' ? storeFavorites : lotFavorites
+  const visibleFavorites = tabFavorites.slice(0, myVisibleCount)
+  const hasMoreFavorites = tabFavorites.length > myVisibleCount
 
   // 만족도 화면으로 가면 길안내 알림을 닫는다.
   useEffect(() => {
@@ -1802,30 +2036,45 @@ export default function App() {
     }
   }, [isMapNavigating, screen])
 
-  const saveCandidateLot: RankedLot | null =
-    (feedbackOverrideLot &&
-      searchResult?.lots.find((l) => l.id === feedbackOverrideLot.id)) ||
-    currentLot ||
-    (feedbackOverrideLot
-      ? {
-          id: feedbackOverrideLot.id,
-          name: feedbackOverrideLot.name,
-          address: '서울 인근 공영주차장',
-          lat: origin.lat,
-          lng: origin.lng,
-          operator: '공영',
-          kind: '노외',
-          feePerHour: 1800,
-          open24h: true,
-          openTime: '0000',
-          closeTime: '2400',
-          realtime: null,
-          distanceM: 200,
-          favorite: false,
-          realtimeFresh: false,
-          openNow: true,
-        }
-      : null)
+  // 가게로 길안내했으면 저장 대상은 가게. 주차장 정보(요금 등)는 모르므로 지어내지 않는다.
+  const isStoreFeedback = Boolean(feedbackOverrideLot?.id.startsWith('store-'))
+  const storeForFeedback =
+    isStoreFeedback && searchResult?.store && feedbackOverrideLot?.id === `store-${searchResult.store.id || searchResult.store.name}`
+      ? searchResult.store
+      : null
+  const unknownLot = (id: string, name: string, address: string, lat: number, lng: number, operator: string): RankedLot => ({
+    id,
+    name,
+    address,
+    lat,
+    lng,
+    operator,
+    kind: '',
+    feePerHour: 0,
+    feeUnknown: true,
+    open24h: false,
+    openTime: '',
+    closeTime: '',
+    realtime: null,
+    distanceM: 0,
+    favorite: false,
+    realtimeFresh: false,
+    openNow: true,
+  } as unknown as RankedLot)   // 모르는 값은 비워 둔다 (화면에는 이름·주소만)
+  const saveCandidateLot: RankedLot | null = isStoreFeedback && feedbackOverrideLot
+    ? unknownLot(
+        feedbackOverrideLot.id,
+        feedbackOverrideLot.name,
+        storeForFeedback?.address ?? '',
+        storeForFeedback?.lat ?? origin.lat,
+        storeForFeedback?.lng ?? origin.lng,
+        '',
+      )
+    : (feedbackOverrideLot && searchResult?.lots.find((l) => l.id === feedbackOverrideLot.id)) ||
+      currentLot ||
+      (feedbackOverrideLot
+        ? unknownLot(feedbackOverrideLot.id, feedbackOverrideLot.name, '', origin.lat, origin.lng, '')
+        : null)
 
   // 하단 탭(음성 안내/주차장/MY/설정)은 홈(듣는 중·말하는 중)·생각 중·지도·만족도 화면에서만 숨김 (주차장·MY·설정 페이지에서는 항상 표시)
   const isListeningOrSpeaking = furMode === 'listening' || furMode === 'speaking'
@@ -1863,7 +2112,9 @@ export default function App() {
     setKakaoNaviIframeUrl(null)
     setSelectedLotIndex(idx)
     if (searchResult?.lots[idx]) {
-      setLastVisitedLotId(searchResult.lots[idx].id)
+      const pickedLot = searchResult.lots[idx]
+      setLastVisitedLotId(pickedLot.id)
+      lastVisitedLotRef.current = { id: pickedLot.id, name: pickedLot.name, lat: pickedLot.lat, lng: pickedLot.lng }
     }
     setMapReturnScreen('results')
     setScreen('map')
@@ -1874,6 +2125,16 @@ export default function App() {
   }
 
   const handleSelectFavoriteForMap = async (fav: Favorite) => {
+    if (fav.lotId.startsWith('store-')) {
+      stopAllVoice()
+      setTextSheetOpen(false)
+      setFeedbackOverrideLot(null)
+      await runSearchAndSpeak(
+        { ...createDefaultParkingQuery(), intent: 'search_parking', place_name: fav.name },
+        null,
+      )
+      return
+    }
     stopAllVoice()
     setTextSheetOpen(false)
     setFurMode('idle')
@@ -1928,13 +2189,18 @@ export default function App() {
     setSearchResult(result)
     setSelectedLotIndex(0)
     setLastVisitedLotId(fav.lotId)
+    lastVisitedLotRef.current = { id: fav.lotId, name: fav.name, lat: rankedLot.lat, lng: rankedLot.lng }
     setMapReturnScreen('my')
     setScreen('map')
     speakMessage(`${fav.name}이에요. 아래 길안내 시작을 눌러 주세요.`)
   }
 
-  const startKakaoNavigationWithMode = (mode: 'auto' | 'manual') => {
-    if (!currentLot) return
+  const startKakaoNavigationWithMode = (
+    mode: 'auto' | 'manual',
+    customDest?: { name: string; lat: number; lng: number },
+  ) => {
+    const dest = customDest ?? currentLot
+    if (!dest) return
     setPcLocationConfirmOpen(false)
 
     const startPoint = userLocation ?? searchResult?.center ?? origin
@@ -1965,9 +2231,9 @@ export default function App() {
     }
 
     const sCoord = toWcongnamul(startPoint.lat, startPoint.lng)
-    const eCoord = toWcongnamul(currentLot.lat, currentLot.lng)
-    const autoRouteUrl = `https://map.kakao.com/?map_type=TYPE_MAP&target=car&rt=${sCoord.x},${sCoord.y},${eCoord.x},${eCoord.y}&rt1=${encodeURIComponent(startLabel)}&rt2=${encodeURIComponent(currentLot.name)}&rtIds=%2C&rtTypes=%2C`
-    const manualOriginUrl = `https://map.kakao.com/link/to/${encodeURIComponent(currentLot.name)},${currentLot.lat},${currentLot.lng}`
+    const eCoord = toWcongnamul(dest.lat, dest.lng)
+    const autoRouteUrl = `https://map.kakao.com/?map_type=TYPE_MAP&target=car&rt=${sCoord.x},${sCoord.y},${eCoord.x},${eCoord.y}&rt1=${encodeURIComponent(startLabel)}&rt2=${encodeURIComponent(dest.name)}&rtIds=%2C&rtTypes=%2C`
+    const manualOriginUrl = `https://map.kakao.com/link/to/${encodeURIComponent(dest.name)},${dest.lat},${dest.lng}`
     const targetUrl = mode === 'auto' ? autoRouteUrl : manualOriginUrl
 
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
@@ -1980,8 +2246,8 @@ export default function App() {
 
       const kakaoAppScheme =
         mode === 'auto'
-          ? `kakaomap://route?sp=${startPoint.lat},${startPoint.lng}&ep=${currentLot.lat},${currentLot.lng}&by=CAR`
-          : `kakaomap://route?ep=${currentLot.lat},${currentLot.lng}&by=CAR`
+          ? `kakaomap://route?sp=${startPoint.lat},${startPoint.lng}&ep=${dest.lat},${dest.lng}&by=CAR`
+          : `kakaomap://route?ep=${dest.lat},${dest.lng}&by=CAR`
 
       // [가장 중요] 사파리 터치 제스처 보존: 어떤 await보다 앞에서 즉시 카카오맵 호출
       try {
@@ -1991,13 +2257,24 @@ export default function App() {
       }
 
       // 알림 및 복귀 경로 저장은 기다리지 않고 백그라운드 비동기로 진행
+      const destLotId = customDest ? `store-${searchResult?.store?.id || customDest.name}` : (currentLot?.id ?? 'lot')
       writePendingRoute({
-        lotId: currentLot.id,
-        name: currentLot.name,
+        lotId: destLotId,
+        name: dest.name,
         startedAt: new Date().toISOString(),
         asked: false,
+        lat: dest.lat,
+        lng: dest.lng,
       })
-      void showNavNotification(currentLot)
+      lastVisitedLotRef.current = {
+        id: destLotId,
+        name: dest.name,
+        lat: dest.lat,
+        lng: dest.lng,
+      }
+      if (!customDest && currentLot) {
+        void showNavNotification(currentLot)
+      }
 
       isNavigatingRef.current = true
       altRequestRef.current = null
@@ -2006,6 +2283,21 @@ export default function App() {
     }
 
     // PC 환경: 웹 카카오맵 열기
+    const pcDestLotId = customDest ? `store-${searchResult?.store?.id || customDest.name}` : (currentLot?.id ?? 'lot')
+    writePendingRoute({
+      lotId: pcDestLotId,
+      name: dest.name,
+      startedAt: new Date().toISOString(),
+      asked: false,
+      lat: dest.lat,
+      lng: dest.lng,
+    })
+    lastVisitedLotRef.current = {
+      id: pcDestLotId,
+      name: dest.name,
+      lat: dest.lat,
+      lng: dest.lng,
+    }
     setNaviPanelOpen(true)
     window.open(targetUrl, '_blank', 'noopener,noreferrer')
   }
@@ -2080,14 +2372,21 @@ export default function App() {
     await removeFavoriteUnified(fav.lotId, fav.destCell, userSession.loggedIn)
     const updated = await fetchFavoritesUnified(userSession.loggedIn)
     setFavorites(updated)
-    showToast('저장된 주차장을 삭제했어요')
+    showToast(fav.lotId.startsWith('store-') ? '저장된 가게를 삭제했어요' : '저장된 주차장을 삭제했어요')
   }
 
   const handleConfirmClearAllFavorites = async () => {
-    await clearFavoritesUnified(userSession.loggedIn)
-    setFavorites([])
+    // 지금 보고 있는 탭(가게 또는 주차장)만 지운다. 다른 탭까지 지워지는 사고 방지.
+    const targets = myFavTab === 'store' ? storeFavorites : lotFavorites
+    if (targets.length === favorites.length) {
+      await clearFavoritesUnified(userSession.loggedIn)
+    } else {
+      for (const f of targets) await removeFavoriteUnified(f.lotId, f.destCell, userSession.loggedIn)
+    }
+    const updated = await fetchFavoritesUnified(userSession.loggedIn)
+    setFavorites(updated)
     setConfirmClearOpen(false)
-    showToast('내 주차장을 모두 삭제했어요')
+    showToast(myFavTab === 'store' ? '저장한 가게를 모두 삭제했어요' : '내 주차장을 모두 삭제했어요')
   }
 
   // 파형 막대 높이 계산 (듣는 중일 때 levelRef 반응)
@@ -2447,6 +2746,92 @@ export default function App() {
               </button>
             </section>
 
+            {/* [3] 가게/건물 정보 카드 */}
+            {searchResult.store && (
+              <section className="store-action-card" aria-label="가게 정보">
+                <div className="store-action-card__header">
+                  <div className="store-action-card__info">
+                    <h3 className="store-action-card__name">{searchResult.store.name}</h3>
+                    {searchResult.store.address && (
+                      <p className="store-action-card__addr">{searchResult.store.address}</p>
+                    )}
+                  </div>
+                  {searchResult.store.hasOwnLot ? (
+                    <span className="store-badge store-badge--own">자체 주차장 확인됨</span>
+                  ) : (
+                    <span className="store-badge store-badge--none">자체 주차장 미확인</span>
+                  )}
+                </div>
+                <div className="store-action-card__actions">
+                  {searchResult.store.phone ? (
+                    <a
+                      href={`tel:${searchResult.store.phone.replace(/[^0-9-]/g, '')}`}
+                      className="btn-secondary store-action-card__btn"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <PhoneIcon size={16} />
+                      <span>{searchResult.store.phone} 주차 문의</span>
+                    </a>
+                  ) : searchResult.store.id ? (
+                    <a
+                      href={`https://place.map.kakao.com/${searchResult.store.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-secondary store-action-card__btn"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <InfoIcon size={16} />
+                      <span>카카오맵에서 가게 정보 보기</span>
+                    </a>
+                  ) : null}
+                  {!searchResult.store.hasOwnLot && (
+                    <div className="store-choice-touch-row">
+                      <button
+                        type="button"
+                        className="btn-primary store-action-card__btn"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          stopAllVoice()
+                          setFurMode('idle')
+                          startKakaoNavigationWithMode('auto', {
+                            name: searchResult.store!.name,
+                            lat: searchResult.store!.lat,
+                            lng: searchResult.store!.lng,
+                          })
+                        }}
+                      >
+                        가게로 바로 안내
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary store-action-card__btn"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          stopAllVoice()
+                          setFurMode('idle')
+                          const first = searchResult.lots[0]
+                          if (first) {
+                            const feeSummary =
+                              searchResult.isOutsideSeoul || first.feeUnknown
+                                ? ''
+                                : `, ${feePerHourText(first.feePerHour, false, first.freeBaseMinutes)}`
+                            const tail = feeSummary || formatDistanceSpoken(first.distanceM)
+                            const lastCode = tail.charCodeAt(tail.length - 1) - 0xac00
+                            const ending =
+                              lastCode >= 0 && lastCode < 11172 && lastCode % 28 !== 0 ? '이에요' : '예요'
+                            const speech = `근처 주차장 ${searchResult.lots.length}곳 찾았어요. 1번 ${first.name}, ${formatDistanceSpoken(first.distanceM)}${feeSummary}${ending}. 몇 번으로 갈까요?`
+                            speakMessage(speech, () => listenAfterSpeech('followup'))
+                          }
+                        }}
+                      >
+                        근처 주차장 안내
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
             {/* 카드 최대 3개 */}
             <div className="results-list" role="list" aria-label="추천 주차장 목록">
               {searchResult.lots.slice(0, 3).map((lot, idx) => {
@@ -2757,9 +3142,11 @@ export default function App() {
             <div className="satisfaction-top">
               <span className="done-badge">주차 완료</span>
               <h2 className="satisfaction-title">
-                {feedbackOverrideLot
-                  ? `${feedbackOverrideLot.name}에 주차하셨나요? 만족하셨나요?`
-                  : '이 주차장 만족하셨나요?'}
+                {isStoreFeedback && feedbackOverrideLot
+                  ? `${feedbackOverrideLot.name}, 잘 다녀오셨나요? 만족하셨나요?`
+                  : feedbackOverrideLot
+                    ? `${feedbackOverrideLot.name}에 주차하셨나요? 만족하셨나요?`
+                    : '이 주차장 만족하셨나요?'}
               </h2>
               <p className="satisfaction-lot-name">
                 {feedbackOverrideLot?.name ?? currentLot?.name}
@@ -2836,21 +3223,44 @@ export default function App() {
               </div>
             </section>
 
-            {/* 저장한 주차장 */}
+            {/* 저장한 곳: 왼쪽 가게, 오른쪽 주차장 */}
             <section className="settings-section" aria-labelledby="my-fav-heading">
               <div className="settings-section__header">
                 <h2 id="my-fav-heading" className="settings-section__title">
-                  저장한 주차장
+                  저장한 곳
                 </h2>
                 <span className="settings-section__count tabular">
-                  {favorites.length}곳
+                  {tabFavorites.length}곳
                 </span>
               </div>
 
-              {favorites.length === 0 ? (
+              <div className="segmented my-fav-tabs" role="tablist" aria-label="저장한 곳 종류">
+                {([
+                  ['store', `가게 ${storeFavorites.length}`],
+                  ['lot', `주차장 ${lotFavorites.length}`],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={myFavTab === key}
+                    className={`segmented__btn ${myFavTab === key ? 'segmented__btn--active' : ''}`}
+                    onClick={() => {
+                      setMyFavTab(key)
+                      setMyVisibleCount(5)
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {tabFavorites.length === 0 ? (
                 <div className="settings-group">
                   <div className="fav-empty" style={{ padding: '36px 16px', textAlign: 'center', lineHeight: 1.6, color: 'var(--subtext)', fontSize: 14 }}>
-                    아직 저장한 주차장이 없어요. 주차 후 '좋았어요'를 누르면 저장할 수 있어요.
+                    {myFavTab === 'store'
+                      ? "아직 저장한 가게가 없어요. 가게로 길안내를 받은 뒤 '좋았어요'를 누르면 저장할 수 있어요."
+                      : "아직 저장한 주차장이 없어요. 주차 후 '좋았어요'를 누르면 저장할 수 있어요."}
                   </div>
                 </div>
               ) : (
@@ -2889,7 +3299,7 @@ export default function App() {
                         className="btn-secondary"
                         onClick={() => setMyVisibleCount((prev) => prev + 5)}
                       >
-                        더 보기 (남은 {favorites.length - myVisibleCount}곳)
+                        더 보기 (남은 {tabFavorites.length - myVisibleCount}곳)
                       </button>
                     </div>
                   )}
@@ -3430,16 +3840,18 @@ export default function App() {
             <div className="save-lot-card">
               <div className="save-lot-card__row">
                 <h3 className="save-lot-card__name">{saveCandidateLot.name}</h3>
-                <span className="save-lot-card__fee tabular">
-                  {feePerHourText(
-                    saveCandidateLot.feePerHour,
-                    saveCandidateLot.feeUnknown,
-                    saveCandidateLot.freeBaseMinutes,
-                  )}
-                </span>
+                {!isStoreFeedback && (
+                  <span className="save-lot-card__fee tabular">
+                    {feePerHourText(
+                      saveCandidateLot.feePerHour,
+                      saveCandidateLot.feeUnknown,
+                      saveCandidateLot.freeBaseMinutes,
+                    )}
+                  </span>
+                )}
               </div>
               <p className="save-lot-card__sub">
-                {saveCandidateLot.operator} · {saveCandidateLot.address}
+                {[saveCandidateLot.operator, saveCandidateLot.address].filter(Boolean).join(' · ')}
               </p>
             </div>
 
@@ -3448,7 +3860,7 @@ export default function App() {
               className="btn-primary"
               onClick={handleKakaoSave}
             >
-              주차장 저장하기
+              {isStoreFeedback ? '가게 저장하기' : '주차장 저장하기'}
             </button>
             {!userSession.loggedIn && (
               <p className="save-sheet-hint">
@@ -3557,10 +3969,10 @@ export default function App() {
           >
             <div className="sheet-handle" />
             <h2 id="confirm-clear-title" className="modal-sheet__title">
-              저장된 내 주차장을 모두 삭제할까요?
+              {myFavTab === 'store' ? '저장한 가게를 모두 삭제할까요?' : '저장된 내 주차장을 모두 삭제할까요?'}
             </h2>
             <p className="modal-sheet__desc">
-              삭제한 주차장 목록은 복구할 수 없습니다.
+              삭제한 목록은 복구할 수 없습니다.
             </p>
             <button
               type="button"

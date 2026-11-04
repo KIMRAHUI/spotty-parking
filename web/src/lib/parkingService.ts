@@ -6,7 +6,7 @@
  * - 결과가 3곳 미만 시 /api/nearby (카카오 카테고리 검색) 폴백 ("요금 정보 없음" 배지)
  */
 import { PLACES } from './extract'
-import type { GeoPoint, ParkingLot, ParkingQuery, RankedLot, SearchResult } from './types'
+import type { GeoPoint, ParkingLot, ParkingQuery, RankedLot, SearchResult, StoreInfo } from './types'
 import { destCell, getFavorites } from './store'
 
 export const DEFAULT_ORIGIN: GeoPoint & { label: string } = {
@@ -208,6 +208,9 @@ export interface GeocodeData {
   lng: number
   address: string
   isSeoul: boolean
+  id?: string
+  phone?: string
+  categoryGroupCode?: string
 }
 
 export async function fetchGeocode(query: string): Promise<GeocodeData | null> {
@@ -241,7 +244,7 @@ async function fetchNearbyLots(
 export async function search(
   query: ParkingQuery,
   origin: GeoPoint,
-  opts: { excludeId?: string | null } = {},
+  opts: { excludeId?: string | null; originOverride?: GeoPoint } = {},
 ): Promise<SearchResult> {
   const [staticLots, placeDict, realtimeMap] = await Promise.all([
     loadStaticLots(),
@@ -249,12 +252,37 @@ export async function search(
     fetchRealtimeMap(),
   ])
 
+  const byPlace = query.place_name ? query.place_name.trim() : null
   const byArea = query.area ? query.area.trim() : null
   let center: (GeoPoint & { label: string }) | null = null
   let isOutsideSeoul = false
   let geocoded = false
+  let store: StoreInfo | undefined = undefined
 
-  if (byArea) {
+  if (byPlace) {
+    const geocodeQuery = byArea ? `${byArea} ${byPlace}` : byPlace
+    const geo = await fetchGeocode(geocodeQuery)
+    if (geo) {
+      const storeName = geo.name || byPlace
+      const region = geo.address.split(/\s+/).slice(0, 2).join(' ')
+      const label = region ? `${storeName}(${region})` : storeName
+      center = { lat: geo.lat, lng: geo.lng, label }
+      isOutsideSeoul = !geo.isSeoul
+      geocoded = true
+      store = {
+        name: geo.name || byPlace,
+        lat: geo.lat,
+        lng: geo.lng,
+        address: geo.address,
+        phone: geo.phone || '',
+        id: geo.id || '',
+        categoryGroupCode: geo.categoryGroupCode || '',
+        hasOwnLot: false,
+      }
+    } else {
+      center = null
+    }
+  } else if (byArea) {
     const coords = placeDict[byArea] || PLACES[byArea]
     if (coords) {
       center = { lat: coords[0], lng: coords[1], label: byArea }
@@ -276,22 +304,26 @@ export async function search(
       }
     }
   } else {
-    // area 가 없을 때만 내 위치 사용
-    center = { ...origin, label: nearestPlace(origin, placeDict) }
+    // place_name 과 area 가 없을 때만 내 위치(또는 originOverride) 사용
+    const baseOrigin = opts.originOverride ?? origin
+    center = { ...baseOrigin, label: nearestPlace(baseOrigin, placeDict) }
   }
 
   const now = new Date()
   const nowMs = now.getTime()
 
   // 사전에 없고 지오코딩도 실패한 경우: 내 위치로 바꾸지 않고 "찾지 못함" 반환
-  if (byArea && !center) {
+  if ((byPlace || byArea) && !center) {
+    const failedTarget = byPlace
+      ? (byArea ? `${byArea} ${byPlace}` : byPlace)
+      : byArea!
     return {
       lots: [],
-      center: { ...origin, label: byArea },
+      center: { ...(opts.originOverride ?? origin), label: failedTarget },
       query,
       searchedAt: now.toISOString(),
       demo: false,
-      notFoundArea: byArea,
+      notFoundArea: failedTarget,
     }
   }
 
@@ -349,22 +381,12 @@ export async function search(
     lots = lots.filter((l) => l.realtimeFresh && (l.realtime?.available ?? 0) > 0)
   }
 
-  // 기존 정렬 규칙: 만차(실시간 fresh & available=0) 뒤로, 즐겨찾기 앞, 거리순
-  lots.sort((a, b) => {
-    const full = (l: RankedLot) => (l.realtimeFresh && l.realtime!.available === 0 ? 1 : 0)
-    return (
-      full(a) - full(b) ||
-      Number(b.favorite) - Number(a.favorite) ||
-      a.distanceM - b.distanceM
-    )
-  })
-
-  // 2. 결과가 3곳 미만일 때만 카카오 주변 주차장(/api/nearby) 폴백 채우기
-  // (서울 밖이면 공공데이터 결과가 0 이므로 카카오 주변 결과만 채워짐)
-  if (lots.length < 3) {
+  // 2. 카카오 주변 주차장(/api/nearby) 추가
+  // (서울 밖이거나, 가게 검색(byPlace)이거나, 결과가 3곳 미만일 때)
+  if (isOutsideSeoul || byPlace || lots.length < 3) {
     const nearby = await fetchNearbyLots(validCenter.lat, validCenter.lng, maxRadius)
     for (const nLot of nearby) {
-      if (lots.length >= 3) break
+      if (opts.excludeId && query.exclude_current && nLot.id === opts.excludeId) continue
       // 이미 결과에 포함된 곳 제외
       if (lots.some((l) => l.id === nLot.id || distanceM(l, nLot) <= 50)) continue
 
@@ -379,6 +401,31 @@ export async function search(
     }
   }
 
+  // 3. 자체 주차장 판별 및 정렬
+  // 이름에 place_name(공백 제거 비교)이 들어간 주차장을 맨 앞으로. 이것을 "자체 주차장"으로 본다.
+  const cleanPlace = byPlace ? byPlace.replace(/\s+/g, '') : ''
+  const isOwnLot = (l: RankedLot) =>
+    cleanPlace ? l.name.replace(/\s+/g, '').includes(cleanPlace) : false
+
+  const hasOwn = cleanPlace ? lots.some(isOwnLot) : false
+  if (store) {
+    store.hasOwnLot = hasOwn
+  }
+
+  lots.sort((a, b) => {
+    if (cleanPlace) {
+      const aOwn = isOwnLot(a) ? 1 : 0
+      const bOwn = isOwnLot(b) ? 1 : 0
+      if (aOwn !== bOwn) return bOwn - aOwn
+    }
+    const full = (l: RankedLot) => (l.realtimeFresh && l.realtime!.available === 0 ? 1 : 0)
+    return (
+      full(a) - full(b) ||
+      Number(b.favorite) - Number(a.favorite) ||
+      a.distanceM - b.distanceM
+    )
+  })
+
   return {
     lots: lots.slice(0, 3),
     center: validCenter,
@@ -387,5 +434,6 @@ export async function search(
     demo: false, // 서울시 공공데이터 기반
     isOutsideSeoul,
     geocoded,
+    store,
   }
 }

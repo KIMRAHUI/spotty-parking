@@ -148,14 +148,26 @@ function parseFeePerHour(text: string): number | null {
   return parseAmount(text)
 }
 
-const PLACE_SUFFIX = /([가-힣A-Za-z0-9]{1,12}(?:고깃집|고기집|식당|카페|맛집|갈비|치킨|국밥|병원|마트|백화점|호텔))/
+const PLACE_SUFFIX = /([가-힣A-Za-z0-9]{1,12}(?:고깃집|고기집|식당|카페|맛집|갈비|치킨|국밥|병원|마트|백화점|호텔|문고|서점|빌딩|타워|센터|아울렛|몰|극장|영화관|베이커리))/
 
 export function extractQuery(text: string): ParkingQuery {
   const t = text.replace(/\s+/g, ' ').trim()
   const c = t.replace(/\s+/g, '')
-  const place = t.match(PLACE_SUFFIX)?.[1] ?? null
-
   const detectedArea = findPlace(t) ?? extractAreaPattern(t)
+  let place = t.match(PLACE_SUFFIX)?.[1] ?? null
+  if (!place && detectedArea) {
+    const afterArea = t.split(detectedArea)[1]?.trim()
+    const mPlace = afterArea?.match(/^([가-힣A-Za-z0-9]{2,12})\s*(?:주차장|주차|근처|주변)/)
+    // "강남역 근처주차장", "강남역 저렴한 주차장", "강남역 24시간 주차장" 같은 조건어는 가게 이름이 아니다
+    if (
+      mPlace &&
+      !/공영|민영|사설|무료|유료|지하|노상|노외|기계식|타워|근처|주변|부근|가까|저렴|싼|싸|시간|자리|빈|넓|큰|작은|실내|야외|지상|공공|시영|구영|앞|뒤|옆|쪽|다른|딴|좋은|괜찮|제일|가장/.test(mPlace[1]) &&
+      !/[한운은는던을를]$/.test(mPlace[1]) &&
+      !/^[0-9]+$/.test(mPlace[1])
+    ) {
+      place = mPlace[1]
+    }
+  }
   const fee = parseFeePerHour(t)
 
   let intent: ParkingQuery['intent'] = 'out_of_scope'

@@ -74,6 +74,17 @@ export interface GeoPoint {
   lng: number
 }
 
+export interface StoreInfo {
+  name: string
+  lat: number
+  lng: number
+  address: string
+  phone: string
+  id: string
+  categoryGroupCode?: string
+  hasOwnLot: boolean
+}
+
 export interface SearchResult {
   lots: RankedLot[]
   center: GeoPoint & { label: string }
@@ -84,4 +95,5 @@ export interface SearchResult {
   /** 지명 사전에 없어 카카오 장소 검색으로 위치를 찾았는지 (어느 도시 기준인지 말해 줘야 함) */
   geocoded?: boolean
   notFoundArea?: string | null
+  store?: StoreInfo
 }

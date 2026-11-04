@@ -11,6 +11,9 @@ export interface GeocodeResult {
   lng: number
   address: string
   isSeoul: boolean
+  id: string
+  phone: string
+  categoryGroupCode: string
 }
 
 export async function geocodeKeyword(query: string): Promise<GeocodeResult | null> {
@@ -43,7 +46,10 @@ export async function geocodeKeyword(query: string): Promise<GeocodeResult | nul
 
     const data = (await res.json()) as {
       documents?: Array<{
+        id?: string
         place_name: string
+        phone?: string
+        category_group_code?: string
         address_name?: string
         road_address_name?: string
         x: string
@@ -67,6 +73,9 @@ export async function geocodeKeyword(query: string): Promise<GeocodeResult | nul
       lng,
       address,
       isSeoul,
+      id: doc.id || '',
+      phone: doc.phone || '',
+      categoryGroupCode: doc.category_group_code || '',
     }
   } catch (err) {
     console.warn('[server:geocode] geocodeKeyword 실패:', err)
