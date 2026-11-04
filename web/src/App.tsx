@@ -15,6 +15,8 @@ import {
   formatRuleReason,
   type LlmStatus,
   type QuerySource,
+  isModelLoadDeferred,
+  resumeDeferredModelLoad,
 } from './lib/llmExtractor'
 import { runBenchmark, type BenchmarkReport } from './lib/benchSet'
 import {
@@ -492,6 +494,28 @@ export default function App() {
   const [myFavTab, setMyFavTab] = useState<'store' | 'lot'>('lot')
   // "마지막으로 안내한 ○○ 근처 / 지금 위치 근처" 질문 중이면 그 주차장 이름 (버튼으로도 고를 수 있게)
   const [searchBasePrompt, setSearchBasePrompt] = useState<string | null>(null)
+
+  // 복귀 후 새로 연 페이지에서 미뤄 둔 모델 불러오기: 3분이 지나고, 듣기·말하기·생각 중이 아닐 때 시작
+  const furModeForModelRef = useRef<string>('idle')
+  useEffect(() => {
+    furModeForModelRef.current = furMode
+  }, [furMode])
+  useEffect(() => {
+    if (!isModelLoadDeferred()) return
+    const startedAt = Date.now()
+    const timer = window.setInterval(() => {
+      if (!isModelLoadDeferred()) {
+        window.clearInterval(timer)
+        return
+      }
+      if (Date.now() - startedAt < 3 * 60 * 1000) return
+      if (furModeForModelRef.current !== 'idle') return
+      vlog('조용해짐 → 미뤄 둔 모델 불러오기')
+      resumeDeferredModelLoad()
+      window.clearInterval(timer)
+    }, 15000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [pcLocationConfirmOpen, setPcLocationConfirmOpen] = useState<boolean>(false)
   const [devMode, setDevModeState] = useState<boolean>(() => getDevMode())
   const [userSession, setUserSession] = useState<UserSession>({ loggedIn: false })
@@ -1104,20 +1128,19 @@ export default function App() {
       }
       lastMicStopAtRef.current = 0
       setHighlightMic(false)
-      // 페이지를 연 뒤 첫 터치: 아이폰은 이 터치에서 음성 잠금 해제(무음 한마디)와 듣기를 같이 하면 듣기에 소리를 안 준다
-      // (11/04: 카카오맵에서 돌아와 새로 연 뒤 첫 "다른 주차장 찾아줘"는 무음, 두 번째 터치부터 정상).
-      // 그래서 첫 터치에서는 먼저 짧게 말하고(이게 음성 잠금 해제), 말이 끝나면 손 없이 듣는다.
-      if (!firstInteractionDoneRef.current) {
+      // 카카오맵에서 돌아와 새로 연 페이지의 첫 터치 (11/04 실측):
+      // - 새로 연 직후에는 터치 전이라 복귀 질문 음성이 안 나온다.
+      // - 첫 터치에서 바로 듣기(음성 잠금 해제와 겹침), 먼저 말하고 자동 듣기 둘 다 무음. 두 번째 터치부터 정상.
+      // 그래서 첫 터치는 질문을 들려주는 데 쓰고(이게 음성 잠금 해제), 바로 "마이크를 눌러 대답해 주세요"로 두 번째 터치를 받는다.
+      // 그 뒤로는 다시 손 없이 이어진다. (일반적으로 앱을 처음 켠 경우는 기존대로 첫 터치에 바로 듣기)
+      if (RETURNING_AFTER_RELOAD && !firstInteractionDoneRef.current) {
         ensureFirstInteraction()
         const retry = retryPromptRef.current
-        const prompt = retry ? `${retry.name}으로 안내 중이에요. 다른 주차장 찾을까요?` : '네, 말씀하세요.'
-        vlog('첫 터치 → 먼저 말하고 듣기')
-        speakMessage(prompt, () => {
-          window.setTimeout(() => {
-            if (textSheetOpenRef.current) return
-            void startVoiceListen(ctx, { silentPermissionError: true, handsFree: true })
-          }, 300)
-        })
+        const prompt = retry
+          ? `${retry.name}으로 안내 중이에요. 다른 주차장 찾을까요? 마이크를 눌러 대답해 주세요.`
+          : '마이크를 다시 눌러 말씀해 주세요.'
+        vlog('새로 연 뒤 첫 터치 → 질문만 들려주고 다음 터치에서 듣기')
+        speakMessage(prompt, () => setHighlightMic(true))
         return
       }
       void startVoiceListen(ctx)

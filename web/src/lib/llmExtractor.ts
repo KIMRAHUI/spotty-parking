@@ -257,8 +257,15 @@ export function getLlmWorker(): Worker | null {
       // 불러오는 약 1분 동안은 반응이 느릴 수 있어 첫 화면에 "AI 준비 중…"을 표시한다 (App.tsx).
       const stats = getLlmStats();
       if (stats.hasDownloaded && !stats.disabled && (willAutoRetryCrash || !currentStatus.crashed)) {
-        if (willAutoRetryCrash) console.log('[LLM] 지난번 크래시 발생 후 1회 자동 재시도 로드');
-        startLoadModel();
+        if (isReturnAfterReload()) {
+          // 카카오맵에서 돌아와 새로 연 페이지: 모델을 올리는 약 1분 동안 아이폰 음성 인식이 끊긴다 (11/04 실측, 듣기 3초 만에 aborted).
+          // 복귀 대화("다른 주차장 찾을까요?", 기준 묻기)는 규칙만으로 되므로, 조용해질 때까지 미룬다 → resumeDeferredModelLoad()
+          autoLoadDeferred = true;
+          console.log('[LLM] 복귀 후 새로 연 페이지 → 모델 불러오기를 미룸');
+        } else {
+          if (willAutoRetryCrash) console.log('[LLM] 지난번 크래시 발생 후 1회 자동 재시도 로드');
+          startLoadModel();
+        }
       }
     } catch (e) {
       console.warn('[LLM] Worker 생성 실패:', e);
@@ -269,7 +276,31 @@ export function getLlmWorker(): Worker | null {
 }
 
 /** 모델 다운로드 및 로드를 시작한다. */
+let autoLoadDeferred = false;
+
+function isReturnAfterReload(): boolean {
+  try {
+    return sessionStorage.getItem('vc.returnAfterReload') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 미뤄 둔 모델 불러오기가 있는지 */
+export function isModelLoadDeferred(): boolean {
+  return autoLoadDeferred;
+}
+
+/** 미뤄 둔 모델 불러오기를 지금 시작 (앱이 조용할 때 App.tsx 가 부른다) */
+export function resumeDeferredModelLoad(): void {
+  if (!autoLoadDeferred) return;
+  autoLoadDeferred = false;
+  console.log('[LLM] 미뤄 둔 모델 불러오기 시작');
+  startLoadModel();
+}
+
 export function startLoadModel(backendPref?: BackendPref): void {
+  autoLoadDeferred = false;
   const w = getLlmWorker();
   if (!w) return;
   if (currentStatus.ready || currentStatus.loading) return;

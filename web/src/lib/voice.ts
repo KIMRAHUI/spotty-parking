@@ -28,7 +28,7 @@ export function vlog(msg: string): void {
   const d = new Date()
   const t = `${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(Math.floor(d.getMilliseconds() / 100))}`
   voiceLogLines.push(`${t} ${msg}`)
-  if (voiceLogLines.length > 20) voiceLogLines.shift()
+  if (voiceLogLines.length > 40) voiceLogLines.shift()   // 진단용: 복귀 흐름 전체가 보이게 40줄
 }
 export function getVoiceLog(): string[] {
   return voiceLogLines.slice()
