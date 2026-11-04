@@ -164,7 +164,12 @@ function markReloadOnReturn() {
 /** 이번 페이지가 "돌아와서 새로 연" 페이지인지 (모듈을 읽을 때 한 번만 판단) */
 const RETURNING_AFTER_RELOAD = (() => {
   try {
-    return sessionStorage.getItem(RETURN_AFTER_RELOAD_KEY) === '1'
+    const returning =
+      sessionStorage.getItem(RETURN_AFTER_RELOAD_KEY) === '1' || sessionStorage.getItem(RELOAD_ON_RETURN_KEY) === '1'
+    // 카카오맵으로 갔다가 아이폰이 앱을 정리해 새로 열린 경우에도 표시가 남아 있다 → 돌아온 페이지로 보고 표시 정리
+    sessionStorage.removeItem(RELOAD_ON_RETURN_KEY)
+    if (returning) sessionStorage.setItem(RETURN_AFTER_RELOAD_KEY, '1')
+    return returning
   } catch {
     return false
   }
@@ -1122,15 +1127,17 @@ export default function App() {
       // 그 뒤로는 다시 손 없이 이어진다. (일반적으로 앱을 처음 켠 경우는 기존대로 첫 터치에 바로 듣기)
       if (RETURNING_AFTER_RELOAD && !firstInteractionDoneRef.current) {
         // 새로 연 페이지 첫 터치 (11/04 실측 정리):
-        //  - 같은 터치에 음성 잠금 해제 + 듣기 → 듣기 무음
-        //  - 먼저 말하고 자동 듣기 → 자동 듣기 무음
-        //  → 질문은 이미 카드에 보이므로 말하지 않고, 이 터치로 바로 듣기만 한다 (잠금 해제는 건너뜀)
+        //  - 첫 터치에 듣기(잠금 해제와 함께든 아니든) → 무음. 먼저 말하고 자동 듣기 → 무음. 말하고 난 뒤 "터치로" 듣기 → 정상.
+        //  - 첫 터치에 말하기 잠금 해제를 건너뛰면 그 뒤 안내 음성이 전부 안 나온다 (11:46).
+        //  → 첫 터치: 잠금 해제 + 짧은 안내만. 두 번째 터치부터 듣기 (그 뒤로는 손 없이).
         stopAllVoice()
-        ensureFirstInteraction({ skipSpeechUnlock: true })
-        vlog('새로 연 뒤 첫 터치 → 바로 듣기 (말하기 잠금 해제 생략)')
-        lastMicStopAtRef.current = 0
-        setHighlightMic(false)
-        void startVoiceListen(ctx)
+        ensureFirstInteraction()
+        const retry = retryPromptRef.current
+        vlog('새로 연 뒤 첫 터치 → 음성 준비 + 안내, 다음 터치에서 듣기')
+        speakMessage(
+          retry ? '네, 마이크를 한 번 더 누르고 말씀해 주세요.' : '마이크를 한 번 더 누르고 말씀해 주세요.',
+          () => setHighlightMic(true),
+        )
         return
       }
       const now = Date.now()
@@ -1149,7 +1156,7 @@ export default function App() {
       setHighlightMic(false)
       void startVoiceListen(ctx)
     },
-    [ensureFirstInteraction, showToast, startVoiceListen, stopAllVoice],
+    [ensureFirstInteraction, showToast, speakMessage, startVoiceListen, stopAllVoice],
   )
 
   const startRetryFlow = useCallback(
@@ -2727,7 +2734,10 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-primary"
-                      onClick={() => handleUserUtterance(lastSearchBaseLotRef.current ? '아까 거기' : '지금 위치', 'retry')}
+                      onClick={() => {
+                        ensureFirstInteraction()   // 새로 연 페이지에서도 결과 안내 음성이 나오도록 이 터치로 음성 준비
+                        void handleUserUtterance(lastSearchBaseLotRef.current ? '아까 거기' : '지금 위치', 'retry')
+                      }}
                     >
                       {lastSearchBaseLotRef.current ? `${retryPrompt.name} 근처` : '다른 주차장 찾기'}
                     </button>
@@ -2735,7 +2745,10 @@ export default function App() {
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() => handleUserUtterance('지금 위치', 'retry')}
+                        onClick={() => {
+                          ensureFirstInteraction()
+                          void handleUserUtterance('지금 위치', 'retry')
+                        }}
                       >
                         지금 위치 근처
                       </button>
@@ -2743,7 +2756,10 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={() => handleUserUtterance('아니 도착했어', 'retry')}
+                      onClick={() => {
+                        ensureFirstInteraction()
+                        void handleUserUtterance('아니 도착했어', 'retry')
+                      }}
                     >
                       아니요, 도착했어요
                     </button>
