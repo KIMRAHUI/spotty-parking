@@ -2357,24 +2357,20 @@ html.dark .bottom-nav {
   }
 }
 
-/* 로딩 화면 진행 막대 (글자 없이) */
-.loading-splash__bar {
-  width: min(220px, 60vw);
-  height: 8px;
-  margin-top: 8px;
+/* 로딩 화면: 털공이 굴러가는 바닥 선을 진행 막대로 쓴다 (글자 없이) */
+.loading-splash__ground {
+  height: 6px;
   border-radius: 9999px;
-  background: var(--recessed, rgba(148, 163, 184, 0.25));
-  box-shadow: var(--shadow-inset, inset 2px 2px 4px rgba(163, 177, 198, 0.5));
   overflow: hidden;
 }
-.loading-splash__bar-fill {
+.loading-splash__ground-fill {
   height: 100%;
   border-radius: 9999px;
   background: var(--primary);
   transition: width 0.4s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading-splash__bar-fill {
+  .loading-splash__ground-fill {
     transition: none;
   }
 }

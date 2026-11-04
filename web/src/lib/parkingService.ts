@@ -228,6 +228,12 @@ export async function fetchGeocode(query: string, near?: GeoPoint): Promise<Geoc
   }
 }
 
+/** "주차장", "공영주차장", "주차장 입구"처럼 장소를 알 수 없는 이름 */
+export function isGenericLotName(name: string): boolean {
+  const n = (name || '').replace(/[\s()·-]/g, '')
+  return n.length === 0 || /^(공영|민영|유료|무료|임시|노상|노외|부설|사설|지하|지상|옥외|옥상|타워|기계식)?(주차장|주차)(입구|출구|[0-9]+)?$/.test(n)
+}
+
 async function fetchNearbyLots(
   lat: number,
   lng: number,
@@ -392,6 +398,8 @@ export async function search(
     const nearby = await fetchNearbyLots(validCenter.lat, validCenter.lng, maxRadius)
     for (const nLot of nearby) {
       if (opts.excludeId && query.exclude_current && nLot.id === opts.excludeId) continue
+      // 이름이 "주차장"뿐인 카카오 결과는 어디인지 알 수 없어 뺀다 (11/04: 목록에 "주차장"만 보임)
+      if (isGenericLotName(nLot.name)) continue
       // 이미 결과에 포함된 곳 제외
       if (lots.some((l) => l.id === nLot.id || distanceM(l, nLot) <= 50)) continue
 
