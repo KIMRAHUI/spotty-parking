@@ -1104,9 +1104,25 @@ export default function App() {
       }
       lastMicStopAtRef.current = 0
       setHighlightMic(false)
+      // 페이지를 연 뒤 첫 터치: 아이폰은 이 터치에서 음성 잠금 해제(무음 한마디)와 듣기를 같이 하면 듣기에 소리를 안 준다
+      // (11/04: 카카오맵에서 돌아와 새로 연 뒤 첫 "다른 주차장 찾아줘"는 무음, 두 번째 터치부터 정상).
+      // 그래서 첫 터치에서는 먼저 짧게 말하고(이게 음성 잠금 해제), 말이 끝나면 손 없이 듣는다.
+      if (!firstInteractionDoneRef.current) {
+        ensureFirstInteraction()
+        const retry = retryPromptRef.current
+        const prompt = retry ? `${retry.name}으로 안내 중이에요. 다른 주차장 찾을까요?` : '네, 말씀하세요.'
+        vlog('첫 터치 → 먼저 말하고 듣기')
+        speakMessage(prompt, () => {
+          window.setTimeout(() => {
+            if (textSheetOpenRef.current) return
+            void startVoiceListen(ctx, { silentPermissionError: true, handsFree: true })
+          }, 300)
+        })
+        return
+      }
       void startVoiceListen(ctx)
     },
-    [showToast, startVoiceListen, stopAllVoice],
+    [ensureFirstInteraction, showToast, speakMessage, startVoiceListen, stopAllVoice],
   )
 
   const startRetryFlow = useCallback(
