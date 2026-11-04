@@ -927,7 +927,7 @@ export default function App() {
       }
       // 손 안 대고 듣기(handsFree)는 한 번 못 들으면 마이크 버튼으로 넘긴다 (말로 "마이크를 눌러 말씀해 주세요").
       const handsFree = Boolean(opts?.handsFree)
-      if ((!autoStarted || handsFree) && ctx !== 'navigating' && ctx !== 'retry') {
+      if ((!autoStarted || handsFree) && ctx !== 'navigating') {
         noSoundTimer = window.setTimeout(() => {
           noSoundTimer = null
           if (gen !== listenGenRef.current) return
@@ -1058,7 +1058,7 @@ export default function App() {
       // 우리 앱이 실제로 말하는 중(furMode === 'speaking' 이고 멈춤 함수가 있음)일 때만 멈춘다.
       const now = Date.now()
       const secondTap = now - lastMicStopAtRef.current < 3000   // 방금 말을 멈춘 뒤 다시 누름 → 무조건 듣기
-      const ttsBusy = !secondTap && furMode === 'speaking' && stopSpeakRef.current !== null
+      const ttsBusy = !secondTap && stopSpeakRef.current !== null
       vlog(`마이크 버튼 누름 (${ttsBusy ? '말하는 중 → 말만 멈춤' : secondTap ? '다시 누름 → 듣기 시작' : '듣기 시작'})`)
       if (ttsBusy) {
         lastMicStopAtRef.current = now
@@ -1072,7 +1072,7 @@ export default function App() {
       setHighlightMic(false)
       void startVoiceListen(ctx)
     },
-    [furMode, showToast, startVoiceListen, stopAllVoice],
+    [showToast, startVoiceListen, stopAllVoice],
   )
 
   const startRetryFlow = useCallback(
@@ -1086,7 +1086,7 @@ export default function App() {
       speakMessage(promptText, () => {
         setTimeout(() => {
           if (retryPromptRef.current && !textSheetOpenRef.current) {
-            startVoiceListen('retry', { silentPermissionError: true })
+            startVoiceListen('retry', { silentPermissionError: true, handsFree: true })
           }
         }, 250)
       })
@@ -1143,7 +1143,13 @@ export default function App() {
       startRetryFlow(pending)
     }
     const handleVisibilityReturn = () => {
-      if (document.visibilityState !== 'visible') return
+      if (document.visibilityState !== 'visible') {
+        // 다른 앱으로 넘어갈 때 켜져 있던 인식·음성을 끊어 둔다 (돌아왔을 때 마이크가 꼬이지 않게)
+        vlog('앱이 뒤로 감 → 듣기·말하기 정리')
+        stopAllVoice()
+        setFurMode((prev) => (prev === 'listening' || prev === 'speaking' ? 'idle' : prev))
+        return
+      }
       // 다른 앱(카카오맵 음성 안내)에서 돌아오면 사파리 음성 상태가 "말하는 중"으로 남는 경우가 있어 먼저 비운다
       try {
         if (typeof speechSynthesis !== 'undefined' && !stopSpeakRef.current) speechSynthesis.cancel()
@@ -2303,7 +2309,9 @@ export default function App() {
 
       isNavigatingRef.current = true
       altRequestRef.current = null
-      void startVoiceListen('navigating', { silentPermissionError: true })
+      // 폰에서는 카카오맵으로 넘어가는 순간 듣기를 켜지 않는다 (11/04 실측):
+      // 웹앱은 뒤에서 마이크를 쓸 수 없고, 넘어가면서 켠 인식이 사파리 마이크 상태를 꼬아
+      // 돌아온 뒤 "듣기 켜짐"인데 소리가 안 들어왔다. 돌아오면 복귀 카드가 새로 듣는다.
       return
     }
 
