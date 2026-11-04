@@ -439,8 +439,16 @@ export async function search(
     )
   })
 
+  // 가게 기준 검색: 순서는 "가게에서 가까운 순"(위에서 정렬)으로 두고, 화면·음성의 거리는 "지금 위치에서" 거리로 바꾼다.
+  // (11/04: 가게 바로 옆 자체 주차장이 "0m"로 나와 어색함. 운전자에게는 지금 여기서 얼마나 가야 하는지가 필요)
+  const top = lots.slice(0, 3)
+  const userPoint = opts.originOverride ?? origin
+  const finalLots = byPlace
+    ? top.map((l) => ({ ...l, distanceM: Math.round(distanceM(userPoint, l)) }))
+    : top
+
   return {
-    lots: lots.slice(0, 3),
+    lots: finalLots,
     center: validCenter,
     query,
     searchedAt: now.toISOString(),
