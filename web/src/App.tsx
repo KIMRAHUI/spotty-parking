@@ -1136,11 +1136,14 @@ export default function App() {
       if (RETURNING_AFTER_RELOAD && !firstInteractionDoneRef.current) {
         ensureFirstInteraction()
         const retry = retryPromptRef.current
-        const prompt = retry
-          ? `${retry.name}으로 안내 중이에요. 다른 주차장 찾을까요? 마이크를 눌러 대답해 주세요.`
-          : '마이크를 다시 눌러 말씀해 주세요.'
-        vlog('새로 연 뒤 첫 터치 → 질문만 들려주고 다음 터치에서 듣기')
-        speakMessage(prompt, () => setHighlightMic(true))
+        const prompt = retry ? `${retry.name} 근처, 지금 위치 근처 중에 말씀해 주세요.` : '네, 말씀하세요.'
+        vlog('새로 연 뒤 첫 터치 → 질문을 들려주고 손 없이 듣기')
+        speakMessage(prompt, () => {
+          window.setTimeout(() => {
+            if (textSheetOpenRef.current) return
+            void startVoiceListen(ctx, { silentPermissionError: true, handsFree: true })
+          }, 300)
+        })
         return
       }
       void startVoiceListen(ctx)
@@ -1155,15 +1158,16 @@ export default function App() {
       setTextSheetOpen(false)
       setScreen('home')
       console.log('[App] 복귀 흐름 시작 (retryPrompt):', pending.name)
-      // 다른 앱(카카오맵)에서 돌아온 직후에는 앱이 스스로 켠 듣기에 아이폰이 소리를 넘겨주지 않는다
-      // (11/04 실측: 자동 듣기·바로 "응" 모두 무음, 조용해진 뒤 마이크를 누르면 정상).
-      // 그래서 복귀 카드에서는 자동으로 듣지 않고 마이크(또는 버튼)를 누르게 한다. 한 번 누른 뒤로는 다시 손 없이 이어진다.
-      const promptText = `${pending.name}으로 안내 중이에요. 다른 주차장 찾을까요? 마이크를 눌러 대답해 주세요.`
+      // 돌아오자마자 "어디 근처로 다른 주차장을 찾을까요?"를 바로 묻는다 (11/04 사용자 요청: 한 단계 줄이기).
+      // 새로 연 페이지는 터치 전이라 음성이 막힐 수 있어, 카드 글자와 버튼([○○ 근처][지금 위치 근처][도착했어요])이 같은 질문을 보여 준다.
+      if (pending.lat && pending.lng) {
+        lastSearchBaseLotRef.current = { id: pending.lotId, name: pending.name, lat: pending.lat, lng: pending.lng }
+      }
+      // 돌아오자마자 마이크 버튼을 깜빡여 "여기를 누르면 된다"를 보여 준다 (음성이 막혀도 바로 보이게)
+      setHighlightMic(true)
+      const promptText = `${pending.name}으로 안내 중이에요. 다른 주차장을 찾을까요? ${pending.name} 근처, 지금 위치 근처 중에 말씀해 주세요.`
       speakMessage(promptText, () => {
-        if (retryPromptRef.current && !textSheetOpenRef.current) {
-          vlog('복귀 카드: 자동 듣기 대신 마이크 누르기 안내')
-          setHighlightMic(true)
-        }
+        if (retryPromptRef.current && !textSheetOpenRef.current) setHighlightMic(true)
       })
 
       // 10분 이상 지났고 위 카드에서 아무 말이 없으면 만족도 화면으로 전환
@@ -1669,6 +1673,17 @@ export default function App() {
             setFeedbackOverrideLot({ id: pending.lotId, name: pending.name })
           }
           setScreen('satisfaction')
+          return
+        }
+        const retryLot = lastSearchBaseLotRef.current
+        const saidLast =
+          /거기|아까|그\s*근처|그쪽|마지막|첫\s*번째|1\s*번/.test(text) ||
+          Boolean(retryLot && text.replace(/\s+/g, '').includes(retryLot.name.replace(/\s+/g, '').slice(0, 4)))
+        const saidCurrent = /지금|여기|현\s*위치|내\s*위치|두\s*번째|2\s*번/.test(text)
+        if (saidLast || saidCurrent) {
+          setRetryPrompt(null)
+          writePendingRoute(null)
+          await runSearchBase(saidLast && retryLot ? 'last' : 'current')
           return
         }
         if (
@@ -2663,21 +2678,30 @@ export default function App() {
                 <div className="retry-route-card" role="region" aria-label="길안내 중 안내 카드">
                   <span className="retry-route-card__badge">길안내 중</span>
                   <h2 className="retry-route-card__title">
-                    {retryPrompt.name}으로 안내 중이에요. 다른 주차장 찾을까요?
+                    어디 근처로 다른 주차장을 찾을까요?
                   </h2>
                   <p className="retry-route-card__desc">
                     {furMode === 'listening'
-                      ? '듣고 있어요… “응 다른 데” 또는 “아니 도착했어”라고 말씀해 주세요'
-                      : '마이크를 누르고 “응 다른 데” 또는 “아니 도착했어”라고 말하거나, 아래 버튼을 눌러 주세요'}
+                      ? `듣고 있어요… “아까 거기”, “지금 위치” 또는 “도착했어”라고 말씀해 주세요`
+                      : `${retryPrompt.name}으로 안내 중이에요. 버튼을 누르거나 마이크를 눌러 말씀해 주세요`}
                   </p>
                   <div className="retry-route-card__actions">
                     <button
                       type="button"
                       className="btn-primary"
-                      onClick={() => handleUserUtterance('응 다른 데 찾아줘', 'retry')}
+                      onClick={() => handleUserUtterance(lastSearchBaseLotRef.current ? '아까 거기' : '지금 위치', 'retry')}
                     >
-                      다른 주차장 찾기
+                      {lastSearchBaseLotRef.current ? `${retryPrompt.name} 근처` : '다른 주차장 찾기'}
                     </button>
+                    {lastSearchBaseLotRef.current && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => handleUserUtterance('지금 위치', 'retry')}
+                      >
+                        지금 위치 근처
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-secondary"
@@ -2721,7 +2745,7 @@ export default function App() {
                 type="button"
                 className={`mic-fab ${
                   furMode === 'listening' ? 'mic-fab--listening' : ''
-                }`}
+                } ${highlightMic && furMode !== 'listening' ? 'pulse-highlight' : ''}`}
                 aria-label={furMode === 'listening' ? '듣기 중지' : '음성으로 주차장 찾기'}
                 onClick={() => {
                   if (furMode === 'listening') {
