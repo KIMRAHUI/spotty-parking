@@ -2631,7 +2631,7 @@ export default function App() {
   // (처음 받는 경우는 '업데이트가 있어요' 모달이 따로 진행률을 보여 주므로 제외)
   if (llmStatus.loading && llmStats.hasDownloaded && !RETURNING_AFTER_RELOAD) {
     return (
-      <LoadingSplash />
+      <LoadingSplash progress={llmStatus.progress} />
     )
   }
 

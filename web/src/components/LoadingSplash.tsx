@@ -1,10 +1,39 @@
+import { useEffect, useState } from 'react'
+
 /**
  * AI 모델을 메모리에 올리는 동안 보여 주는 가벼운 로딩 화면.
  * 3D 털공(Three.js) 대신 같은 털공 그림(furball-512.png) + CSS 애니메이션만 써서,
  * 폰의 계산 자원을 모델 불러오기에 양보한다. 털공이 통통 튀면서 데굴데굴 굴러간다.
- * 11/04: 아래 글자(준비하고 있어요, 진행률)는 빼고 털공만 보여 준다 (사용자 요청). 화면 읽기용 이름만 남김.
+ * 글자는 없고(11/04), 아래 막대가 진행 정도에 따라 채워진다.
+ *
+ * 막대 계산: 파일 받기/읽기 진행률(0~100)은 막대의 앞 60%를 채운다.
+ * 파일을 다 읽은 뒤 메모리에 올리는 단계(약 1분)는 진행률을 알 수 없어서,
+ * 60% → 95% 를 천천히 다가가게 채운다(멈춘 것처럼 보이지 않게). 준비가 끝나면 이 화면이 사라진다.
  */
-export default function LoadingSplash() {
+interface LoadingSplashProps {
+  /** 파일 받기 진행률 0~100 */
+  progress: number
+}
+
+export default function LoadingSplash({ progress }: LoadingSplashProps) {
+  const fileDone = progress >= 100
+  const [warmPct, setWarmPct] = useState(0)
+
+  useEffect(() => {
+    if (!fileDone) {
+      setWarmPct(0)
+      return
+    }
+    const startedAt = Date.now()
+    const timer = window.setInterval(() => {
+      const sec = (Date.now() - startedAt) / 1000
+      setWarmPct(35 * (1 - Math.exp(-sec / 25)))   // 25초에 약 63%, 60초에 약 91% 지점까지
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [fileDone])
+
+  const pct = fileDone ? 60 + warmPct : Math.max(0, Math.min(progress, 100)) * 0.6
+
   return (
     <div className="loading-splash" role="status" aria-live="polite" aria-label="Spotty 준비 중">
       <div className="loading-splash__stage" aria-hidden="true">
@@ -15,6 +44,16 @@ export default function LoadingSplash() {
           <div className="loading-splash__shadow" />
         </div>
         <div className="loading-splash__ground" />
+      </div>
+      <div
+        className="loading-splash__bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(pct)}
+        aria-label="준비 진행"
+      >
+        <div className="loading-splash__bar-fill" style={{ width: `${pct}%` }} />
       </div>
     </div>
   )
