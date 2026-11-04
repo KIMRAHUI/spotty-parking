@@ -32,6 +32,7 @@ import {
   DEFAULT_ORIGIN,
   search,
   loadStaticLots,
+  fetchGeocode,
   distanceM,
   isFresh,
   isOpenNow,
@@ -1114,6 +1115,26 @@ export default function App() {
       // 브라우저의 speechSynthesis.speaking 은 보지 않는다: 아이폰은 카카오맵 등 다른 앱이 음성을 쓰고 돌아오면
       // 말이 끝났는데도 speaking 이 true 로 남는 경우가 있어, 누를 때마다 "말을 멈췄어요"만 반복될 수 있다.
       // 우리 앱이 실제로 말하는 중(furMode === 'speaking' 이고 멈춤 함수가 있음)일 때만 멈춘다.
+      // 카카오맵에서 돌아와 새로 연 페이지의 첫 터치 (11/04 실측):
+      // - 새로 연 직후에는 터치 전이라 복귀 질문 음성이 안 나온다.
+      // - 첫 터치에서 바로 듣기(음성 잠금 해제와 겹침), 먼저 말하고 자동 듣기 둘 다 무음. 두 번째 터치부터 정상.
+      // 그래서 첫 터치는 질문을 들려주는 데 쓰고(이게 음성 잠금 해제), 바로 "마이크를 눌러 대답해 주세요"로 두 번째 터치를 받는다.
+      // 그 뒤로는 다시 손 없이 이어진다. (일반적으로 앱을 처음 켠 경우는 기존대로 첫 터치에 바로 듣기)
+      if (RETURNING_AFTER_RELOAD && !firstInteractionDoneRef.current) {
+        stopAllVoice()
+        setHighlightMic(false)
+        ensureFirstInteraction()
+        const retry = retryPromptRef.current
+        const prompt = retry ? `${retry.name} 근처, 지금 위치 근처 중에 말씀해 주세요.` : '네, 말씀하세요.'
+        vlog('새로 연 뒤 첫 터치 → 질문을 들려주고 손 없이 듣기')
+        speakMessage(prompt, () => {
+          window.setTimeout(() => {
+            if (textSheetOpenRef.current) return
+            void startVoiceListen(ctx, { silentPermissionError: true, handsFree: true })
+          }, 300)
+        })
+        return
+      }
       const now = Date.now()
       const secondTap = now - lastMicStopAtRef.current < 3000   // 방금 말을 멈춘 뒤 다시 누름 → 무조건 듣기
       const ttsBusy = !secondTap && stopSpeakRef.current !== null
@@ -1128,24 +1149,6 @@ export default function App() {
       }
       lastMicStopAtRef.current = 0
       setHighlightMic(false)
-      // 카카오맵에서 돌아와 새로 연 페이지의 첫 터치 (11/04 실측):
-      // - 새로 연 직후에는 터치 전이라 복귀 질문 음성이 안 나온다.
-      // - 첫 터치에서 바로 듣기(음성 잠금 해제와 겹침), 먼저 말하고 자동 듣기 둘 다 무음. 두 번째 터치부터 정상.
-      // 그래서 첫 터치는 질문을 들려주는 데 쓰고(이게 음성 잠금 해제), 바로 "마이크를 눌러 대답해 주세요"로 두 번째 터치를 받는다.
-      // 그 뒤로는 다시 손 없이 이어진다. (일반적으로 앱을 처음 켠 경우는 기존대로 첫 터치에 바로 듣기)
-      if (RETURNING_AFTER_RELOAD && !firstInteractionDoneRef.current) {
-        ensureFirstInteraction()
-        const retry = retryPromptRef.current
-        const prompt = retry ? `${retry.name} 근처, 지금 위치 근처 중에 말씀해 주세요.` : '네, 말씀하세요.'
-        vlog('새로 연 뒤 첫 터치 → 질문을 들려주고 손 없이 듣기')
-        speakMessage(prompt, () => {
-          window.setTimeout(() => {
-            if (textSheetOpenRef.current) return
-            void startVoiceListen(ctx, { silentPermissionError: true, handsFree: true })
-          }, 300)
-        })
-        return
-      }
       void startVoiceListen(ctx)
     },
     [ensureFirstInteraction, showToast, speakMessage, startVoiceListen, stopAllVoice],
@@ -1166,9 +1169,14 @@ export default function App() {
       // 돌아오자마자 마이크 버튼을 깜빡여 "여기를 누르면 된다"를 보여 준다 (음성이 막혀도 바로 보이게)
       setHighlightMic(true)
       const promptText = `${pending.name}으로 안내 중이에요. 다른 주차장을 찾을까요? ${pending.name} 근처, 지금 위치 근처 중에 말씀해 주세요.`
-      speakMessage(promptText, () => {
-        if (retryPromptRef.current && !textSheetOpenRef.current) setHighlightMic(true)
-      })
+      if (RETURNING_AFTER_RELOAD && !firstInteractionDoneRef.current) {
+        // 새로 연 페이지는 터치 전에 말하면 소리 없이 "말하는 중"으로만 남아, 첫 마이크 터치가 "말을 멈췄어요"로 낭비된다 (11/04 실측)
+        vlog('새로 연 페이지: 터치 전이라 질문은 화면으로만')
+      } else {
+        speakMessage(promptText, () => {
+          if (retryPromptRef.current && !textSheetOpenRef.current) setHighlightMic(true)
+        })
+      }
 
       // 10분 이상 지났고 위 카드에서 아무 말이 없으면 만족도 화면으로 전환
       const elapsedMs = Date.now() - Date.parse(pending.startedAt)
@@ -2055,13 +2063,14 @@ export default function App() {
   // 데모 시나리오용 초기 데이터 보장 (결과/지도/만족도 탭을 바로 열었을 때도 빈 화면이 되지 않도록)
   const ensureSearchResultLoaded = useCallback(async () => {
     if (searchResult && searchResult.lots.length > 0) return searchResult
-    const q = extractQuery('강남역 근처 공영주차장 찾아줘')
-    const res = await search(q, origin)
+    // 강남역 고정이 아니라 지금 위치 기준 (위치를 모르면 search 가 기본 위치를 쓴다)
+    const q = { ...createDefaultParkingQuery(), intent: 'search_parking' as const, near_me: true }
+    const res = await search(q, userLocation ?? origin)
     searchResultRef.current = res
     setSearchResult(res)
     setSelectedLotIndex(0)
     return res
-  }, [origin, searchResult])
+  }, [origin, searchResult, userLocation])
 
   // URL 쿼리 파라미터(?action=retry, ?screen=1..7, ?theme=light|dark) 지원
   useEffect(() => {
@@ -2306,9 +2315,20 @@ export default function App() {
 
     const staticLots = await loadStaticLots()
     const matched = staticLots.find((l) => l.id === fav.lotId)
+    // 공공데이터에 없는 주차장(카카오 검색 결과)은 저장 기록에 좌표가 없어서, 예전에는 지금 위치를 목적지로 넣었다.
+    // → 주소(없으면 이름)로 위치를 찾아 목적지로 쓴다. 못 찾으면 길안내하지 않고 알린다.
+    let found: { lat: number; lng: number } | null = null
+    if (!matched) {
+      const geo = (fav.address ? await fetchGeocode(fav.address) : null) ?? (await fetchGeocode(fav.name))
+      if (geo) found = { lat: geo.lat, lng: geo.lng }
+      if (!found) {
+        showToast(`${fav.name} 위치를 찾지 못했어요`)
+        return
+      }
+    }
     const lotCenter: GeoPoint & { label: string } = matched
       ? { lat: matched.lat, lng: matched.lng, label: matched.name }
-      : { ...(userLocation ?? DEFAULT_ORIGIN), label: fav.name }
+      : { lat: found!.lat, lng: found!.lng, label: fav.name }
 
     const originPoint = userLocation ?? DEFAULT_ORIGIN
     const rankedLot: RankedLot = matched
@@ -2325,14 +2345,15 @@ export default function App() {
           address: fav.address,
           lat: lotCenter.lat,
           lng: lotCenter.lng,
-          operator: '공영',
+          operator: '민영',
           kind: '노외',
           feePerHour: 0,
           feeUnknown: true,
           freeBaseMinutes: 0,
-          open24h: true,
-          openTime: '0000',
-          closeTime: '2400',
+          open24h: false,   // 모르는 값은 지어내지 않는다 (예전엔 24시간으로 표시됨)
+          openTime: '',
+          closeTime: '',
+          isNearbyKakao: true,
           realtime: null,
           distanceM: 0,
           favorite: true,
@@ -2590,21 +2611,14 @@ export default function App() {
           )}
           <h1
             className="app-header__title"
+            style={{ cursor: 'pointer' }}
             onClick={() => {
-              // 숨은 스위치: 설정 화면 제목을 2초 안에 5번 누르면 개발자 모드 켜기/끄기
-              // (홈 화면 앱은 주소에 ?dev=1 을 붙일 수 없어서 진단 기록을 보려면 이 방법이 필요)
-              if (screen !== 'settings') return
-              const now = Date.now()
-              const taps = devTapRef.current.filter((t) => now - t < 2000)
-              taps.push(now)
-              devTapRef.current = taps
-              if (taps.length >= 5) {
-                devTapRef.current = []
-                const next = !devMode
-                setDevMode(next)
-                setDevModeState(next)
-                showToast(next ? '개발자 모드를 켰어요' : '개발자 모드를 껐어요')
-              }
+              // 로고(제목)를 누르면 어느 화면에서든 음성 안내(홈)로 (11/04 사용자 요청)
+              if (screen === 'home') return
+              stopAllVoice()
+              setFurMode('idle')
+              setTextSheetOpen(false)
+              setScreen('home')
             }}
           >
             {screen === 'results'
@@ -3516,7 +3530,24 @@ export default function App() {
                 {/* 모델 상태 및 다운로드 정보 */}
                 <div className="setting-block">
                   <div className="setting-block__row">
-                    <span className="setting-block__label">
+                    <span
+                      className="setting-block__label"
+                      onClick={() => {
+                        // 숨은 스위치: 모델 카드 이름을 2초 안에 5번 누르면 개발자 모드 켜기/끄기
+                        // (홈 화면 앱은 주소에 ?dev=1 을 붙일 수 없어 진단 기록을 보려면 필요. 제목은 홈 이동으로 바뀜)
+                        const now = Date.now()
+                        const taps = devTapRef.current.filter((t) => now - t < 2000)
+                        taps.push(now)
+                        devTapRef.current = taps
+                        if (taps.length >= 5) {
+                          devTapRef.current = []
+                          const next = !devMode
+                          setDevMode(next)
+                          setDevModeState(next)
+                          showToast(next ? '개발자 모드를 켰어요' : '개발자 모드를 껐어요')
+                        }
+                      }}
+                    >
                       {devMode ? 'Gemma-3-270m LoRA v2' : 'Spotty'}
                     </span>
                     <span className="setting-block__value" style={{ fontWeight: 600 }}>
